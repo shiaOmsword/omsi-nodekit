@@ -79,19 +79,22 @@ class TunnelRestarter:
                 else f"[{tunnel['host']}]:{tunnel['ssh_port']}"
             )
             # Do not silently trust a new endpoint even when the unit uses accept-new.
-            if self.context.status(
-                [
-                    "runuser",
-                    "-u",
-                    tunnel["user"],
-                    "--",
-                    "ssh-keygen",
-                    "-F",
-                    endpoint,
-                    "-f",
-                    tunnel["known_hosts_file"],
-                ]
-            ) != 0:
+            if (
+                self.context.status(
+                    [
+                        "runuser",
+                        "-u",
+                        tunnel["user"],
+                        "--",
+                        "ssh-keygen",
+                        "-F",
+                        endpoint,
+                        "-f",
+                        tunnel["known_hosts_file"],
+                    ]
+                )
+                != 0
+            ):
                 raise TunnelPreflightError(
                     message_text(
                         MessageKey.TUNNEL_MIGRATION_TRUST_REQUIRED,
