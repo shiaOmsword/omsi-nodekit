@@ -18,10 +18,11 @@ class TunnelForward:
         self.created = self.touched = False
         self.active = self.enabled = False
 
-    def preflight(self, *, require_installed=False):
+    def preflight(self, *, require_installed=False, expected_content=None):
         context, tunnel = self.context, self.tunnel
+        expected = self.content if expected_content is None else expected_content
         if self.path.is_symlink() or (
-            self.path.exists() and self.path.read_text(encoding="utf-8") != self.content
+            self.path.exists() and self.path.read_text(encoding="utf-8") != expected
         ):
             raise TunnelPreflightError(message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=self.unit))
         try:

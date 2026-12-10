@@ -1,14 +1,167 @@
+import json
+import stat
 import time
 
+from app.defaults import NODE_DEFAULTS as D
 from framework.messages import MessageKey
 from framework.messages import text as message_text
 
+from .tunnel_errors import TunnelPreflightError
 from .tunnel_forward import TunnelForward
+from .tunnel_manager import private_write
 
 
 class TunnelRestarter:
     def __init__(self, context, host):
         self.context, self.host = context, host
+
+    def migration(self, forward):
+        """Recognize only a host-only edit of the exact previously owned unit."""
+        if forward.path.is_symlink() or not forward.path.is_file():
+            return None
+        old_content = forward.path.read_text(encoding="utf-8")
+        if old_content == forward.content:
+            return None
+
+        def rejected():
+            return TunnelPreflightError(
+                message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=forward.unit)
+            )
+
+        path = self.context.directory() / "manifest.json"
+        try:
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or path.stat().st_size > self.context.discovery["metadata_bytes"]
+            ):
+                raise rejected()
+            raw = path.read_bytes()
+            manifest = json.loads(raw)
+            saved = manifest["node"]
+            if saved["id"] != self.context.node["id"]:
+                raise rejected()
+            matches = [t for t in saved["tunnels"] if t["name"] == forward.tunnel["name"]]
+            if len(matches) != 1:
+                raise rejected()
+            previous = matches[0]
+            current = forward.tunnel
+            old = {"host_key_policy": D.tunnel_host_key_policy, **previous}
+            new = {"host_key_policy": D.tunnel_host_key_policy, **current}
+            if old["host"] == new["host"] or {**old, "host": new["host"]} != new:
+                raise rejected()
+            suffix = f" {new['user']}@{new['host']}\n"
+            previous_suffix = f" {old['user']}@{old['host']}\n"
+            if (
+                forward.content.count(suffix) != 1
+                or forward.content.replace(suffix, previous_suffix) != old_content
+            ):
+                raise rejected()
+            saved["tunnels"] = [
+                current if t["name"] == current["name"] else t for t in saved["tunnels"]
+            ]
+        except TunnelPreflightError:
+            raise
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise rejected() from exc
+        return path, raw, manifest, old_content
+
+    def preflight(self, forward):
+        migration = self.migration(forward)
+        forward.preflight(
+            require_installed=True, expected_content=migration[3] if migration else None
+        )
+        if migration:
+            tunnel = forward.tunnel
+            endpoint = (
+                tunnel["host"]
+                if tunnel["ssh_port"] == 22
+                else f"[{tunnel['host']}]:{tunnel['ssh_port']}"
+            )
+            # Do not silently trust a new endpoint even when the unit uses accept-new.
+            if (
+                self.context.status(
+                    [
+                        "runuser",
+                        "-u",
+                        tunnel["user"],
+                        "--",
+                        "ssh-keygen",
+                        "-F",
+                        endpoint,
+                        "-f",
+                        tunnel["known_hosts_file"],
+                    ]
+                )
+                != 0
+            ):
+                raise TunnelPreflightError(
+                    message_text(
+                        MessageKey.TUNNEL_MIGRATION_TRUST_REQUIRED,
+                        endpoint=endpoint,
+                        path=tunnel["known_hosts_file"],
+                        user=tunnel["user"],
+                    )
+                )
+        return migration
+
+    def wait(self, forward):
+        for _ in range(self.context.policy["readiness_attempts"]):
+            if forward.ready():
+                return
+            time.sleep(self.context.policy["readiness_interval"])
+        raise RuntimeError(message_text(MessageKey.TUNNEL_RESTART_FAILED, unit=forward.unit))
+
+    def migrate(self, forward, migration):
+        context = self.context
+        path, raw, manifest, old_content = migration
+        was_active = forward.active
+        if (
+            path.is_symlink()
+            or path.read_bytes() != raw
+            or forward.path.is_symlink()
+            or forward.path.read_text(encoding="utf-8") != old_content
+        ):
+            raise TunnelPreflightError(
+                message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=forward.unit)
+            )
+        mode = stat.S_IMODE(forward.path.stat().st_mode)
+        written = False
+        try:
+            private_write(forward.path, forward.content.encode("utf-8"))
+            written = True
+            forward.path.chmod(mode)
+            context.command(["systemctl", "daemon-reload"])
+            forward.restart()
+            self.wait(forward)
+            if (
+                forward.path.is_symlink()
+                or forward.path.read_text(encoding="utf-8") != forward.content
+                or path.is_symlink()
+                or path.read_bytes() != raw
+            ):
+                raise TunnelPreflightError(
+                    message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=forward.unit)
+                )
+            private_write(path, json.dumps(manifest).encode("utf-8"))
+        except Exception:
+            if written:
+                try:
+                    if (
+                        forward.path.is_symlink()
+                        or forward.path.read_text(encoding="utf-8") != forward.content
+                    ):
+                        raise ValueError()
+                    private_write(forward.path, old_content.encode("utf-8"))
+                    forward.path.chmod(mode)
+                    context.command(["systemctl", "daemon-reload"])
+                    context.command(
+                        ["systemctl", "restart" if was_active else "stop", forward.unit]
+                    )
+                except Exception:
+                    context.emit(message_text(MessageKey.DEPLOYMENT_ROLLBACK_FAILED), "error")
+            raise
+        context.emit(message_text(MessageKey.TUNNEL_ENDPOINT_MIGRATED, unit=forward.unit))
 
     def apply(self):
         context = self.context
@@ -25,17 +178,14 @@ class TunnelRestarter:
             raise RuntimeError(message_text(MessageKey.TUNNEL_RESTART_REQUEST_INVALID))
         forwards = [TunnelForward(context, self.host, configured[name]) for name in names]
         for forward in forwards:
-            forward.preflight(require_installed=True)
+            self.preflight(forward)
         for forward in forwards:
             context.emit(message_text(MessageKey.TUNNEL_RESTART_BEGIN, unit=forward.unit))
             # Recheck ownership immediately before each mutation, including later batch members.
-            forward.restart()
-            for _ in range(context.policy["readiness_attempts"]):
-                if forward.ready():
-                    break
-                time.sleep(context.policy["readiness_interval"])
+            migration = self.preflight(forward)
+            if migration:
+                self.migrate(forward, migration)
             else:
-                raise RuntimeError(
-                    message_text(MessageKey.TUNNEL_RESTART_FAILED, unit=forward.unit)
-                )
+                forward.restart()
+                self.wait(forward)
             context.emit(message_text(MessageKey.TUNNEL_RESTARTED, unit=forward.unit))
