@@ -14,6 +14,7 @@ from .panels import PanelInspector
 from .preflight import PrerequisiteInspector
 from .ssh_routes import exit_inventory
 from .tcp_tuning import TCPConfigurator
+from .tunnel_history import inspect_tunnel_history
 from .xray_template import saved_routing_inventory
 
 
@@ -32,8 +33,9 @@ class InstallationInspector:
         self.selected = self.panels.select(findings)
         prerequisites = PrerequisiteInspector(self.context)
         capabilities = prerequisites.capabilities()
+        observed_at = datetime.now(timezone.utc)
         self.report = {
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": observed_at.isoformat(),
             "ssh_host": self.context.node["ssh"]["host"],
             "ssh_port": self.context.node["ssh"]["port"],
             "panels": findings,
@@ -68,6 +70,9 @@ class InstallationInspector:
                         ["systemctl", "is-active", "--quiet", self.context.unit(t["name"])]
                     )
                     == 0,
+                    "history": inspect_tunnel_history(
+                        self.context, self.context.unit(t["name"]), observed_at
+                    ),
                     "enabled": self.context.status(
                         ["systemctl", "is-enabled", "--quiet", self.context.unit(t["name"])]
                     )
