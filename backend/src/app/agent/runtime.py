@@ -146,7 +146,7 @@ class RemoteAgent:
             elif action == "tunnel_restart":
                 inspector.inspect()
                 try:
-                    TunnelRestarter(context, self.host).apply()
+                    TunnelRestarter(context, self.host, self.database, inspector).apply()
                 finally:
                     inspector = InstallationInspector(context)
                     inspector.inspect()

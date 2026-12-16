@@ -60,6 +60,7 @@ class MessageKey(StrEnum):
     TUNNEL_CONFIG_INVALID = "tunnel_config_invalid"
     TUNNEL_RESTART_REQUEST_INVALID = "tunnel_restart_request_invalid"
     TUNNEL_RESTART_DRIFT = "tunnel_restart_drift"
+    TUNNEL_MIGRATION_AUTH_FAILED = "tunnel_migration_auth_failed"
     TUNNEL_MIGRATION_TRUST_REQUIRED = "tunnel_migration_trust_required"
     TUNNEL_ENDPOINT_MIGRATED = "tunnel_endpoint_migrated"
     TUNNEL_RESTART_MISSING = "tunnel_restart_missing"

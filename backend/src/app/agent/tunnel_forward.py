@@ -18,7 +18,7 @@ class TunnelForward:
         self.created = self.touched = False
         self.active = self.enabled = False
 
-    def preflight(self, *, require_installed=False, expected_content=None):
+    def preflight(self, *, require_installed=False, expected_content=None, require_free_port=False):
         context, tunnel = self.context, self.tunnel
         expected = self.content if expected_content is None else expected_content
         if self.path.is_symlink() or (
@@ -84,7 +84,7 @@ class TunnelForward:
             require_permission("-r", known_hosts)
         self.enabled = context.status(["systemctl", "is-enabled", "--quiet", self.unit]) == 0
         self.active = context.status(["systemctl", "is-active", "--quiet", self.unit]) == 0
-        if not self.active:
+        if not self.active or require_free_port:
             try:
                 self.host.require_endpoint(tunnel["local_port"], "127.0.0.1")
             except RuntimeError as exc:

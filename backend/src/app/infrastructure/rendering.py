@@ -2,6 +2,7 @@ import json
 
 from app.agent.caddy_config import standalone_config, subscription_site
 from app.agent.panel_access import panel_bind, panel_url
+from app.agent.tunnel_unit import render_tunnel_unit
 from app.config import DeploymentSettings, SSHSettings
 from app.entities import Node
 from app.ports import ArtifactRenderer
@@ -81,24 +82,12 @@ WantedBy=multi-user.target
 """
 
     def tunnel_unit(self, node: Node, index: int) -> str:
-        tunnel = node.tunnels[index]
-        host_key_checking = "accept-new" if tunnel.host_key_policy == "accept-new" else "yes"
-        return f"""[Unit]
-Description=OMSI {node.id} tunnel {tunnel.name}
-Wants=network-online.target
-After=network-online.target
-StartLimitIntervalSec=0
-
-[Service]
-Type=simple
-User={tunnel.user}
-ExecStart={self.policy.remote_ssh_binary} -F none -N -T -p {tunnel.ssh_port} -i {tunnel.identity_file} -o UserKnownHostsFile={tunnel.known_hosts_file} -o StrictHostKeyChecking={host_key_checking} -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval={self.ssh.alive_interval} -o ServerAliveCountMax={self.ssh.alive_count} -o ConnectTimeout={self.ssh.connect_timeout} -o ControlMaster=no -o Compression=no -L 127.0.0.1:{tunnel.local_port}:127.0.0.1:{tunnel.target_port} {tunnel.user}@{tunnel.host}
-Restart=always
-RestartSec={self.policy.tunnel_restart_seconds}
-
-[Install]
-WantedBy=multi-user.target
-"""
+        return render_tunnel_unit(
+            node.id,
+            node.tunnels[index].model_dump(mode="json"),
+            self.policy.model_dump(mode="json"),
+            self.ssh.model_dump(mode="json"),
+        )
 
     def artifacts(self, node: Node) -> dict[str, str]:
         if node.panel.installation != "managed":

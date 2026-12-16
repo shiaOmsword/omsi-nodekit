@@ -13,12 +13,16 @@ from .xray_template import fingerprint
 
 
 class XrayChange:
+    # Operations with no user-supplied template fingerprint explicitly capture
+    # their own baseline; all other operations still require a matching one.
+    CURRENT = object()
+
     def __init__(self, manager, base, expected):
         self.manager, self.base = manager, base
         self.context = manager.context
         self.api = managed_api(self.context, manager.inspector, base)
         self.original = manager.template(self.api)
-        if fingerprint(self.original) != expected:
+        if expected is not self.CURRENT and fingerprint(self.original) != expected:
             raise TunnelPreflightError(message_text(MessageKey.XRAY_CONFIG_STALE))
         self.proposed = self.original
         self.attempted = False
