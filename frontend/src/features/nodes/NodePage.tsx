@@ -559,9 +559,9 @@ export function NodePage({
             </tbody></table></div>
           </div>
           <p className="feature-hint">Порядок: подготовить туннели → создать балансировщик → настроить маршрут для WG и VLESS. «Поднять пул» выполняет первые два шага для выбранных туннелей из YAML.</p>
-          <p className="feature-hint">Включение/выключение меняет и службу, и автозапуск. Выключение и перезапуск прерывают текущие соединения. Новые SSH-соединения используют текущие настройки TCP.</p>
+          <p className="feature-hint">«Перезапустить» применяет сохранённые SSH-настройки из YAML; смена локального порта также обновляет принадлежащие туннелю Xray outbounds. Включение/выключение меняет и службу, и автозапуск. Перезапуск прерывает текущие соединения.</p>
           <p className="feature-hint">Новые балансировщики используют roundRobin с fallback direct по умолчанию: при отказе туннелей выход может идти через эту VPS. Для блокировки выбери blackhole. Существующие балансировщики сохраняют свой fallback.</p>
-          <p className="feature-hint">Неизвестный SSH fingerprint может автоматически приниматься только при явном host_key_policy: accept-new в YAML. Изменённый ключ известной ноды всегда отклоняется.</p>
+          <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new.</p>
         </div>
       </section>}
       {route.tab === 'network' && <NetworkBenchmarkPanel key={node.id} nodeId={node.id} jobs={nodeJobs} locked={locked} onPreview={onBenchmark} />}

@@ -403,3 +403,73 @@ def test_authentication_arguments_reject_first_contact_even_when_accept_new(migr
     assert "BatchMode=yes" in args
     assert "ControlMaster=yes" in args
     assert args[args.index("-p") + 1] == "2223"
+
+
+def test_failed_manifest_write_rolls_back_owned_outbound(port_migration, monkeypatch):
+    from app.agent.xray_change import XrayChange
+
+    m = port_migration
+    path, _ = owned_single(m)
+    original = copy.deepcopy(m.xray.config)
+    before = m.path.read_bytes(), m.manifest.read_bytes(), path.read_bytes()
+    write = XrayChange.write
+
+    def fail_manifest(self, path, raw, value):
+        if path == m.manifest:
+            raise OSError("manifest write failure")
+        return write(self, path, raw, value)
+
+    monkeypatch.setattr(XrayChange, "write", fail_manifest)
+    with pytest.raises(OSError):
+        m.restarter.apply()
+    assert (m.path.read_bytes(), m.manifest.read_bytes(), path.read_bytes()) == before
+    assert m.xray.config == original
+    assert m.state.active
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_strict_authentication_uses_private_control_socket(migration, monkeypatch, connected):
+    import signal
+    import sys
+
+    from app.agent import tunnel_auth
+
+    m = migration
+    set_changes(m, host_key_policy="accept-new")
+    launch = []
+    check = []
+    killed = []
+    proc = SimpleNamespace(
+        pid=1234, poll=lambda: None if connected else 255, wait=lambda **kwargs: None
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "pwd",
+        SimpleNamespace(getpwnam=lambda user: SimpleNamespace(pw_uid=1000, pw_gid=1000)),
+    )
+    monkeypatch.setattr(tunnel_auth.os, "chown", lambda *args: None, raising=False)
+    monkeypatch.setattr(tunnel_auth.os, "killpg", lambda *args: killed.append(args), raising=False)
+    monkeypatch.setattr(tunnel_auth.Path, "is_socket", lambda self: True)
+    monkeypatch.setattr(
+        tunnel_auth.subprocess,
+        "Popen",
+        lambda args, **kwargs: launch.append((args, kwargs)) or proc,
+    )
+    m.context.status = lambda args: check.append(args) or 0
+    tunnel = m.context.node["tunnels"][0]
+    if connected:
+        tunnel_auth.strict_authenticate(m.context, tunnel)
+        assert killed == [(1234, signal.SIGTERM)]
+        assert check and "-O" in check[0] and "check" in check[0]
+    else:
+        with pytest.raises(TunnelPreflightError):
+            tunnel_auth.strict_authenticate(m.context, tunnel)
+        assert not check
+    args, kwargs = launch[0]
+    assert args[:4] == ["runuser", "-u", tunnel["user"], "--"]
+    assert args[-1] == f"{tunnel['user']}@{tunnel['host']}"
+    assert "StrictHostKeyChecking=yes" in args
+    assert "GlobalKnownHostsFile=none" in args
+    assert "UpdateHostKeys=no" in args
+    assert "-N" in args and "-T" in args and "-L" not in args and "-f" not in args
+    assert kwargs["start_new_session"] is True
