@@ -116,8 +116,7 @@ class TunnelHistoryTests(unittest.TestCase):
 
     def test_limit_marks_only_windows_cut_by_retained_entries(self):
         data = "\n".join(
-            ssh(NOW - offset, "Connection timed out")
-            for offset in (3 * 86400, 2 * 86400, 60)
+            ssh(NOW - offset, "Connection timed out") for offset in (3 * 86400, 2 * 86400, 60)
         )
         with patch("app.agent.tunnel_history.MAX_JOURNAL_ENTRIES", 2):
             report = inspect(Runner(data))
