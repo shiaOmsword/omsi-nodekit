@@ -24,6 +24,7 @@ class Migration:
     raw: bytes
     manifest: dict
     old_content: str
+    old_bytes: bytes
     previous: dict
     port_change: TunnelPortMigration | None = None
 
@@ -37,7 +38,8 @@ class TunnelRestarter:
         """Recognize a YAML edit only against the exact manifest-owned unit."""
         if forward.path.is_symlink() or not forward.path.is_file():
             return None
-        old_content = forward.path.read_text(encoding="utf-8")
+        old_bytes = forward.path.read_bytes()
+        old_content = old_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if old_content == forward.content:
             return None
 
@@ -82,7 +84,7 @@ class TunnelRestarter:
             raise
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             raise rejected() from exc
-        return Migration(path, raw, manifest, old_content, old)
+        return Migration(path, raw, manifest, old_content, old_bytes, old)
 
     def preflight(self, forward):
         migration = self.migration(forward)
@@ -148,6 +150,8 @@ class TunnelRestarter:
             migration.manifest,
             migration.old_content,
         )
+        old_bytes = migration.old_bytes
+        new_bytes = forward.content.encode("utf-8")
         port_change = migration.port_change
         change = port_change.change if port_change else None
 
@@ -156,7 +160,7 @@ class TunnelRestarter:
                 path.is_symlink()
                 or path.read_bytes() != raw
                 or forward.path.is_symlink()
-                or forward.path.read_text(encoding="utf-8") != old_content
+                or forward.path.read_bytes() != old_bytes
             ):
                 raise TunnelPreflightError(
                     message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=forward.unit)
@@ -178,7 +182,7 @@ class TunnelRestarter:
         try:
             with change if change else nullcontext():
                 check_owned()
-                private_write(forward.path, forward.content.encode("utf-8"))
+                private_write(forward.path, new_bytes)
                 written = True
                 forward.path.chmod(mode)
                 context.command(["systemctl", "daemon-reload"])
@@ -186,7 +190,7 @@ class TunnelRestarter:
                 self.wait(forward)
                 if (
                     forward.path.is_symlink()
-                    or forward.path.read_text(encoding="utf-8") != forward.content
+                    or forward.path.read_bytes() != new_bytes
                     or path.is_symlink()
                     or path.read_bytes() != raw
                 ):
@@ -203,10 +207,10 @@ class TunnelRestarter:
                 try:
                     if (
                         forward.path.is_symlink()
-                        or forward.path.read_text(encoding="utf-8") != forward.content
+                        or forward.path.read_bytes() != new_bytes
                     ):
                         raise ValueError()
-                    private_write(forward.path, old_content.encode("utf-8"))
+                    private_write(forward.path, old_bytes)
                     forward.path.chmod(mode)
                     context.command(["systemctl", "daemon-reload"])
                     context.command(
