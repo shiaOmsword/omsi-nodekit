@@ -172,3 +172,18 @@ class TunnelHistoryTests(unittest.TestCase):
         history = inspect(Runner(ssh(NOW - 5, "Connection timed out")))
         finding["history"] = history
         self.assertEqual(TunnelFinding.model_validate(finding).model_dump()["history"], history)
+
+    def test_journal_timeout_does_not_fail_discovery(self):
+        class TimeoutRunner(Runner):
+            def completed(self, args, *, timeout):
+                self.calls.append(timeout)
+                if args[0] == "journalctl":
+                    raise RuntimeError("timed out")
+                return SimpleNamespace(returncode=0, stdout="799", stderr="")
+
+        runner = TimeoutRunner()
+        context = SimpleNamespace(runner=runner, policy={"command_timeout": 120})
+        report = inspect_tunnel_history(context, UNIT, datetime.fromtimestamp(NOW, timezone.utc))
+        self.assertEqual(report["status"], "unavailable")
+        self.assertEqual(report["n_restarts"], 799)
+        self.assertEqual(runner.calls, [10, 10])

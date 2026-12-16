@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 WINDOW_HOURS = (24, 168, 720)
 MAX_JOURNAL_ENTRIES = 10_000
+HISTORY_QUERY_TIMEOUT = 10
 EPISODE_GAP_SECONDS = 90
 MAX_EPISODES = 20
 
@@ -120,7 +121,7 @@ def summarize(events, end, hours, *, partial):
 def inspect_tunnel_history(context, unit, observed_at):
     end = int(observed_at.timestamp())
     start = end - max(WINDOW_HOURS) * 3600
-    timeout = context.policy["command_timeout"]
+    timeout = min(context.policy["command_timeout"], HISTORY_QUERY_TIMEOUT)
     report = {
         "status": "unavailable",
         "n_restarts": None,
