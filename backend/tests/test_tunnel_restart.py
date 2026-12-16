@@ -144,10 +144,12 @@ def test_migration_rejects_untrusted_or_unowned_changes(migration, reason):
 def test_failed_host_migration_restores_previous_unit(migration):
     m = migration
     before = m.manifest.read_bytes()
+    original_unit = m.old.replace("\n", "\r\n").encode("utf-8")
+    m.path.write_bytes(original_unit)
     m.state.fail = True
     with pytest.raises(RuntimeError):
         m.restarter.apply()
-    assert m.path.read_text(encoding="utf-8") == m.old
+    assert m.path.read_bytes() == original_unit
     assert m.manifest.read_bytes() == before
     assert m.state.active
     assert m.state.calls.count(["systemctl", "restart", m.unit]) == 2

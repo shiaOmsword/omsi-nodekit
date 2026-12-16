@@ -1749,3 +1749,16 @@ code {
 .inbound-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 220px; }
 .network-report { min-width: 0; }
 .network-report > .report-section:first-child { padding-top: 0; }
+
+.tunnel-history-panel { margin-top: 24px; }
+.tunnel-history-panel > .section-heading { padding-left: 0; padding-right: 0; }
+.tunnel-history-panel h4 { margin: 20px 0 10px; }
+.tunnel-history-selection { margin: 18px 0 10px; }
+.tunnel-history-legend { gap: 16px; flex-wrap: wrap; font-size: 13px; }
+.tunnel-history-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.tunnel-history-chart { display: flex; align-items: stretch; gap: 4px; height: 112px; padding: 8px 0 0; border-bottom: 1px solid var(--line); }
+.tunnel-history-bar-pair { display: flex; align-items: flex-end; justify-content: center; flex: 1; min-width: 0; gap: 2px; }
+.tunnel-history-bar-pair span { flex: 1; max-width: 20px; border-radius: 2px 2px 0 0; }
+.tunnel-history-key.restarts, .tunnel-history-bar-pair .restarts { background: #9281e0; }
+.tunnel-history-key.errors, .tunnel-history-bar-pair .errors { background: #e68860; }
+.tunnel-history-axis { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; padding-top: 7px; }

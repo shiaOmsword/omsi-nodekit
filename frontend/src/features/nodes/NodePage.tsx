@@ -28,6 +28,7 @@ import { NetworkBenchmarkPanel } from './NetworkBenchmarkPanel';
 import type { BenchmarkProfile } from '../../types';
 import { PanelAccessReport } from './PanelAccessReport';
 import { NetworkReport } from './NetworkReport';
+import { TunnelHistoryPanel } from './TunnelHistoryPanel';
 
 const actionIcons = {
   check: ShieldCheck,
@@ -540,10 +541,11 @@ export function NodePage({
                 return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{t.host}:{t.ssh_port || 22}</code></td>
                   <td><code>127.0.0.1:{t.local_port} → 127.0.0.1:{t.target_port}</code></td>
                   <td>{t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
-                  <td>{live ? `${live.active ? 'Работает' : 'Не запущен'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
+                  <td>{live ? `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
                   <td><div className="row-actions"><Button small disabled={locked || !canDeploy} onClick={() => onRestartTunnels([t.name])}>Перезапустить</Button>
                   <Button small disabled={locked || !canDeploy || !live} onClick={() => onControlTunnels([t.name], live?.active || live?.enabled ? 'disable' : 'enable')}>{live?.active || live?.enabled ? 'Выключить' : 'Включить'}</Button></div></td></tr>; })}
             </tbody></table></div>}
+          {sshTunnels.length > 0 && <TunnelHistoryPanel tunnels={(report?.tunnels || []).filter(t => sshTunnels.some(configured => configured.name === t.name))} observedAt={report?.observed_at} />}
           <div className="report-section"><h3>Балансировщики Xray</h3>
             {!report?.routing?.readable ? <p>Обнови обнаружение для чтения сохранённой конфигурации.</p> : !report.routing.balancers.length ? <p>Балансировщики не найдены.</p> :
               <div className="table-scroll"><table className="data-table"><thead><tr><th>Тег</th><th>Стратегия</th><th>Участники</th><th>Fallback</th></tr></thead><tbody>

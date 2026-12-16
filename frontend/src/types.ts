@@ -215,6 +215,34 @@ export interface XrayRoutingFinding {
   rules: { index: number; inbound_tags: string[]; outbound_tag: string; balancer_tag: string; enabled: boolean; editable: boolean }[];
 }
 export interface RestoreProfile { base_path: string; subscription_path: string; }
+export interface TunnelHistoryWindow {
+  hours: 24 | 168 | 720;
+  partial: boolean;
+  restarts: number;
+  errors: number;
+  error_counts: Record<string, number>;
+  episode_count: number;
+  longest_episode_seconds: number;
+  episodes: { first_at: string; last_at: string; errors: number }[];
+  buckets: { start_at: string; restarts: number; errors: number }[];
+}
+export interface TunnelHistory {
+  status: 'available' | 'partial' | 'unavailable';
+  n_restarts: number | null;
+  first_entry_at: string | null;
+  last_entry_at: string | null;
+  windows: TunnelHistoryWindow[];
+}
+export interface TunnelFinding {
+  name: string;
+  host: string;
+  ssh_port: number;
+  local_port: number;
+  target_port: number;
+  active: boolean;
+  enabled: boolean;
+  history?: TunnelHistory | null;
+}
 export interface InstallationReport {
   panel_access?: { mode: 'disabled' | 'basic_auth' | 'ip_allowlist'; configured: boolean; backend_host: string; public_url: string | null };
   routing?: XrayRoutingFinding | null;
@@ -238,7 +266,7 @@ export interface InstallationReport {
   }[] } | null;
   network_checks?: { name: string; state: 'ok' | 'error' | 'warning' | 'not_checked'; detail: string }[];
   traffic_checks?: { name: string; state: 'ok' | 'error' | 'warning' | 'not_checked'; detail: string }[];
-  tunnels?: { name: string; host: string; ssh_port: number; local_port: number; target_port: number; active: boolean; enabled: boolean }[];
+  tunnels?: TunnelFinding[];
   egress?: { readable: boolean; default_tag?: string | null; outbounds: { tag: string; protocol: string; via: string | null }[];
     rules: {index: number; inbound_tags: string[]; outbound_tag: string; balancer_tag: string; conditional: boolean}[]; warnings: string[] } | null;
 }

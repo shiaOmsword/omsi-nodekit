@@ -148,6 +148,38 @@ class DeploymentProfileFinding(Entity):
     ready: bool
 
 
+class TunnelHistoryBucket(Entity):
+    start_at: str
+    restarts: int
+    errors: int
+
+
+class TunnelHistoryEpisode(Entity):
+    first_at: str
+    last_at: str
+    errors: int
+
+
+class TunnelHistoryWindow(Entity):
+    hours: Literal[24, 168, 720]
+    partial: bool
+    restarts: int
+    errors: int
+    error_counts: dict[str, int]
+    episode_count: int
+    longest_episode_seconds: int
+    episodes: list[TunnelHistoryEpisode]
+    buckets: list[TunnelHistoryBucket]
+
+
+class TunnelHistoryFinding(Entity):
+    status: Literal["available", "partial", "unavailable"]
+    n_restarts: int | None = None
+    first_entry_at: str | None = None
+    last_entry_at: str | None = None
+    windows: list[TunnelHistoryWindow] = Field(default_factory=list)
+
+
 class TunnelFinding(Entity):
     name: str
     host: str
@@ -156,6 +188,7 @@ class TunnelFinding(Entity):
     target_port: int
     active: bool
     enabled: bool
+    history: TunnelHistoryFinding | None = None
 
 
 class TCPTuningFinding(Entity):
