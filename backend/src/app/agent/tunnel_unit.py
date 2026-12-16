@@ -3,11 +3,57 @@
 from app.defaults import NODE_DEFAULTS as D
 
 
-def render_tunnel_unit(node_id, tunnel, policy, ssh):
+def ssh_arguments(tunnel, policy, ssh, *, strict=False, control_master=False):
     host_key_checking = (
         "accept-new"
-        if tunnel.get("host_key_policy", D.tunnel_host_key_policy) == "accept-new"
+        if not strict and tunnel.get("host_key_policy", D.tunnel_host_key_policy) == "accept-new"
         else "yes"
+    )
+    return [
+        policy["remote_ssh_binary"],
+        "-F",
+        "none",
+        "-N",
+        "-T",
+        "-p",
+        str(tunnel["ssh_port"]),
+        "-i",
+        tunnel["identity_file"],
+        "-o",
+        f"UserKnownHostsFile={tunnel['known_hosts_file']}",
+        "-o",
+        f"StrictHostKeyChecking={host_key_checking}",
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        f"ServerAliveInterval={ssh['alive_interval']}",
+        "-o",
+        f"ServerAliveCountMax={ssh['alive_count']}",
+        "-o",
+        f"ConnectTimeout={ssh['connect_timeout']}",
+        "-o",
+        f"ControlMaster={'yes' if control_master else 'no'}",
+        "-o",
+        "Compression=no",
+    ]
+
+
+def destination(tunnel):
+    return f"{tunnel['user']}@{tunnel['host']}"
+
+
+def render_tunnel_unit(node_id, tunnel, policy, ssh):
+    command = " ".join(
+        [
+            *ssh_arguments(tunnel, policy, ssh),
+            "-L",
+            f"127.0.0.1:{tunnel['local_port']}:127.0.0.1:{tunnel['target_port']}",
+            destination(tunnel),
+        ]
     )
     return f"""[Unit]
 Description=OMSI {node_id} tunnel {tunnel["name"]}
@@ -18,7 +64,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User={tunnel["user"]}
-ExecStart={policy["remote_ssh_binary"]} -F none -N -T -p {tunnel["ssh_port"]} -i {tunnel["identity_file"]} -o UserKnownHostsFile={tunnel["known_hosts_file"]} -o StrictHostKeyChecking={host_key_checking} -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval={ssh["alive_interval"]} -o ServerAliveCountMax={ssh["alive_count"]} -o ConnectTimeout={ssh["connect_timeout"]} -o ControlMaster=no -o Compression=no -L 127.0.0.1:{tunnel["local_port"]}:127.0.0.1:{tunnel["target_port"]} {tunnel["user"]}@{tunnel["host"]}
+ExecStart={command}
 Restart=always
 RestartSec={policy["tunnel_restart_seconds"]}
 
