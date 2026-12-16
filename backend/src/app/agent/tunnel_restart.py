@@ -9,6 +9,7 @@ from framework.messages import text as message_text
 from .tunnel_errors import TunnelPreflightError
 from .tunnel_forward import TunnelForward
 from .tunnel_manager import private_write
+from .tunnel_unit import render_tunnel_unit
 
 
 class TunnelRestarter:
@@ -16,7 +17,7 @@ class TunnelRestarter:
         self.context, self.host = context, host
 
     def migration(self, forward):
-        """Recognize only a host-only edit of the exact previously owned unit."""
+        """Recognize a YAML edit only against the exact manifest-owned unit."""
         if forward.path.is_symlink() or not forward.path.is_file():
             return None
         old_content = forward.path.read_text(encoding="utf-8")
@@ -31,7 +32,8 @@ class TunnelRestarter:
         path = self.context.directory() / "manifest.json"
         try:
             if (
-                path.is_symlink()
+                path.parent.is_symlink()
+                or path.is_symlink()
                 or not path.is_file()
                 or path.stat().st_size > self.context.discovery["metadata_bytes"]
             ):
@@ -48,13 +50,13 @@ class TunnelRestarter:
             current = forward.tunnel
             old = {"host_key_policy": D.tunnel_host_key_policy, **previous}
             new = {"host_key_policy": D.tunnel_host_key_policy, **current}
-            if old["host"] == new["host"] or {**old, "host": new["host"]} != new:
-                raise rejected()
-            suffix = f" {new['user']}@{new['host']}\n"
-            previous_suffix = f" {old['user']}@{old['host']}\n"
+            ssh = self.context.payload["runtime"]["tunnel_ssh"]
+            policy = self.context.policy
             if (
-                forward.content.count(suffix) != 1
-                or forward.content.replace(suffix, previous_suffix) != old_content
+                old == new
+                or old["local_port"] != new["local_port"]
+                or render_tunnel_unit(saved["id"], old, policy, ssh) != old_content
+                or render_tunnel_unit(saved["id"], new, policy, ssh) != forward.content
             ):
                 raise rejected()
             saved["tunnels"] = [

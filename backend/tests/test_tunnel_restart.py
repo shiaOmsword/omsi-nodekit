@@ -26,20 +26,26 @@ def migration(tmp_path, node, renderer):
     manifest.write_text(
         json.dumps({"node": previous.export_config(), "other": "preserved"}), encoding="utf-8"
     )
-    state = SimpleNamespace(active=True, trusted=True, fail=False, calls=[], checks=[])
+    state = SimpleNamespace(
+        active=True, trusted=True, fail=False, calls=[], checks=[], new=new_content
+    )
 
     def command(args):
         state.calls.append(args)
         if args[:2] == ["systemctl", "show"]:
             return {"FragmentPath": str(path), "DropInPaths": "", "NeedDaemonReload": "no"}[args[3]]
         if args[:2] == ["systemctl", "restart"]:
-            state.active = not (state.fail and path.read_text(encoding="utf-8") == new_content)
+            state.active = not (state.fail and path.read_text(encoding="utf-8") == state.new)
         if args[:2] == ["systemctl", "stop"]:
             state.active = False
         return ""
 
     def status(args):
         state.checks.append(args)
+        if args[:2] == ["test", "-L"]:
+            return 1
+        if args[:2] == ["test", "-e"]:
+            return 0
         if "ssh-keygen" in args:
             return 0 if state.trusted else 1
         if "is-active" in args:
@@ -52,9 +58,18 @@ def migration(tmp_path, node, renderer):
         node=current.export_config(),
         directory=lambda: tmp_path,
         unit=lambda name: f"omsi-test-node-{name}.service",
-        policy={"unit_directory": str(tmp_path), "readiness_attempts": 1, "readiness_interval": 0},
+        policy={
+            **renderer.policy.model_dump(),
+            "unit_directory": str(tmp_path),
+            "readiness_attempts": 1,
+            "readiness_interval": 0,
+        },
         discovery={"metadata_bytes": 100000},
-        payload={"files": {unit: new_content}, "options": {"tunnel_restart": {"names": ["nd"]}}},
+        payload={
+            "files": {unit: new_content},
+            "options": {"tunnel_restart": {"names": ["nd"]}},
+            "runtime": {"tunnel_ssh": renderer.ssh.model_dump()},
+        },
         command=command,
         status=status,
         emit=lambda *args: None,
@@ -69,6 +84,7 @@ def migration(tmp_path, node, renderer):
         manifest=manifest,
         old=old_content,
         new=new_content,
+        renderer=renderer,
     )
 
 
@@ -92,7 +108,7 @@ def test_host_migration_updates_owned_unit_and_manifest(migration):
     assert m.manifest.read_bytes() == before
 
 
-@pytest.mark.parametrize("reason", ["unknown_key", "operator_unit", "other_field"])
+@pytest.mark.parametrize("reason", ["unknown_key", "operator_unit", "mismatched_payload"])
 def test_migration_rejects_untrusted_or_unowned_changes(migration, reason):
     m = migration
     if reason == "unknown_key":
@@ -119,3 +135,49 @@ def test_failed_host_migration_restores_previous_unit(migration):
     assert m.manifest.read_bytes() == before
     assert m.state.active
     assert m.state.calls.count(["systemctl", "restart", m.unit]) == 2
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"ssh_port": 22},
+        {"ssh_port": 2200},
+        {"user": "new-user"},
+        {"target_port": 8443},
+        {"identity_file": "/home/omsi/.ssh/new-key"},
+        {"known_hosts_file": "/home/omsi/.ssh/known-hosts-new"},
+        {"host_key_policy": "accept-new"},
+        {
+            "ssh_port": 2223,
+            "user": "new-user",
+            "identity_file": "/home/new-user/.ssh/new-key",
+            "known_hosts_file": "/home/new-user/.ssh/known_hosts",
+            "host_key_policy": "accept-new",
+            "target_port": 8443,
+        },
+    ],
+)
+def test_migration_accepts_connection_settings(migration, changes):
+    m = migration
+    m.context.node["tunnels"][0].update(changes)
+    new = Node.model_validate(m.context.node)
+    m.new = m.state.new = m.context.payload["files"][m.unit] = m.renderer.tunnel_unit(new, 0)
+    m.restarter.apply()
+    assert m.path.read_text() == m.new
+    assert json.loads(m.manifest.read_bytes())["node"]["tunnels"] == m.context.node["tunnels"]
+    tunnel = m.context.node["tunnels"][0]
+    endpoint = (
+        tunnel["host"] if tunnel["ssh_port"] == 22 else f"[{tunnel['host']}]:{tunnel['ssh_port']}"
+    )
+    assert [
+        "runuser",
+        "-u",
+        tunnel["user"],
+        "--",
+        "ssh-keygen",
+        "-F",
+        endpoint,
+        "-f",
+        tunnel["known_hosts_file"],
+    ] in m.state.checks
+    assert not any("enable" in args or "disable" in args for args in m.state.calls)

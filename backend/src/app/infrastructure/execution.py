@@ -62,6 +62,9 @@ class RemoteAgentBuilder:
             "runtime": {
                 "deployment": self.settings.deployment.model_dump(mode="json"),
                 "limits": self.settings.limits.model_dump(mode="json"),
+                "tunnel_ssh": self.settings.ssh.model_dump(
+                    mode="json", include={"alive_interval", "alive_count", "connect_timeout"}
+                ),
                 "discovery": self.settings.discovery.model_dump(mode="json"),
             },
         }
