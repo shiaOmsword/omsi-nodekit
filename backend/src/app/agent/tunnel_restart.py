@@ -205,10 +205,7 @@ class TunnelRestarter:
         except Exception:
             if written and (not change or not change.attempted or change.safe_to_stop):
                 try:
-                    if (
-                        forward.path.is_symlink()
-                        or forward.path.read_bytes() != new_bytes
-                    ):
+                    if forward.path.is_symlink() or forward.path.read_bytes() != new_bytes:
                         raise ValueError()
                     private_write(forward.path, old_bytes)
                     forward.path.chmod(mode)
