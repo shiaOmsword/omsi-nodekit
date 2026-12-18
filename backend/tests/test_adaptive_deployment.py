@@ -32,6 +32,7 @@ from app.ports import JobRepository, NodeRepository
 from app.services import NodeService
 from app.services.discovery_config import DiscoveryConfigService
 from framework.entities import ValidationError
+from framework.network.execute import ProcessError
 from tests.conftest import create_database
 
 ORIGINAL_NATIVE_INSTALL = NativeRelease.install
@@ -209,6 +210,74 @@ def adaptive(tmp_path, node, renderer, settings, monkeypatch):
     monkeypatch.setattr("app.agent.adaptive_deployment.architecture", lambda: "amd64")
     monkeypatch.setattr(NativeRelease, "install", lambda *a: None)
     return deployment, tmp_path / "new-node", []
+
+
+@pytest.mark.parametrize("operation", ["update", "install"])
+def test_apt_lock_is_retried_without_stopping_the_owner(adaptive, monkeypatch, capsys, operation):
+    deployment, _, calls = adaptive
+
+    def command(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise ProcessError(
+                "E: Could not get lock /var/lib/dpkg/lock-frontend. "
+                "It is held by process 2932 (unattended-upgr)"
+            )
+        return ""
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.sleep", lambda _: None)
+    deployment._apt(operation)
+    expected = ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", operation]
+    assert calls == [expected, expected]
+    assert "APT/dpkg is busy" in capsys.readouterr().out
+
+
+def test_apt_lock_wait_is_bounded(adaptive, monkeypatch):
+    deployment, _, calls = adaptive
+    deployment.context.policy.update(apt_lock_timeout=10, apt_lock_retry_interval=5)
+    elapsed = [0]
+
+    def command(args, **kwargs):
+        calls.append(args)
+        raise ProcessError(
+            "E: Could not get lock /var/lib/apt/lists/lock: Resource temporarily unavailable"
+        )
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.monotonic", lambda: elapsed[0])
+
+    def sleep(wait):
+        elapsed[0] += wait
+
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.sleep", sleep)
+    with pytest.raises(ProcessError, match="Could not get lock"):
+        deployment._apt("update")
+    assert elapsed[0] == 10
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "E: Unable to locate package docker-compose-v2",
+        "E: Could not get lock /var/lib/dpkg/lock-frontend - open (13: Permission denied)",
+    ],
+)
+def test_apt_other_errors_fail_immediately(adaptive, monkeypatch, reason):
+    deployment, _, calls = adaptive
+
+    def command(args, **kwargs):
+        calls.append(args)
+        raise ProcessError(reason)
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr(
+        "app.agent.adaptive_deployment.time.sleep", lambda _: pytest.fail("No retry")
+    )
+    with pytest.raises(ProcessError, match="E:"):
+        deployment._apt("install")
+    assert len(calls) == 1
 
 
 def test_native_fresh_needs_no_docker_and_does_not_replace_xui(adaptive, monkeypatch):

@@ -171,6 +171,7 @@ MESSAGES = MappingProxyType(
         MessageKey.DEPLOYMENT_CADDY_CHANGED: "Caddy configuration changed after preflight; stopped before overwriting it",
         MessageKey.DEPLOYMENT_CADDY_RELOADED: "Caddy configuration validated and reloaded; the original file is saved in the node directory",
         MessageKey.DEPLOYMENT_DOCKER_UNAVAILABLE: "Docker Engine/Compose is unavailable. Enable package installation on Ubuntu/Debian or install Docker first",
+        MessageKey.DEPLOYMENT_APT_LOCK_WAIT: "APT/dpkg is busy; waiting up to {timeout}s for its lock without stopping package updates",
         MessageKey.DEPLOYMENT_API_FAILED: "3x-ui API request failed; response details containing credentials were suppressed",
         MessageKey.DEPLOYMENT_INBOUND_COLLISION: "An existing inbound conflicts with the requested name/port; it was not overwritten",
         MessageKey.DEPLOYMENT_INBOUND_VERIFIED: "Inbound {name} on {listen}:{port} verified; connection details saved privately",

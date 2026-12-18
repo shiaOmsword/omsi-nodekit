@@ -182,6 +182,7 @@ class MessageKey(StrEnum):
     DEPLOYMENT_CADDY_CHANGED = "deployment_caddy_changed"
     DEPLOYMENT_CADDY_RELOADED = "deployment_caddy_reloaded"
     DEPLOYMENT_DOCKER_UNAVAILABLE = "deployment_docker_unavailable"
+    DEPLOYMENT_APT_LOCK_WAIT = "deployment_apt_lock_wait"
     DEPLOYMENT_API_FAILED = "deployment_api_failed"
     DEPLOYMENT_INBOUND_COLLISION = "deployment_inbound_collision"
     DEPLOYMENT_INBOUND_VERIFIED = "deployment_inbound_verified"
