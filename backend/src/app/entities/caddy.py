@@ -53,3 +53,13 @@ class Caddy(StrictModel):
     image: str = D.caddy_image
     domain: Host = D.caddy_domain
     https_port: Port = D.caddy_https_port
+    tls_mode: Literal["acme", "internal"] = "acme"
+
+    @model_validator(mode="after")
+    def internal_address(self):
+        if self.tls_mode == "internal":
+            try:
+                ipaddress.IPv4Address(self.domain)
+            except ValueError as exc:
+                raise ValueError(message_text(MessageKey.DEPLOYMENT_CADDY_IP_REQUIRED)) from exc
+        return self

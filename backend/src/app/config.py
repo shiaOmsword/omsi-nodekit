@@ -86,6 +86,8 @@ class DeploymentSettings(Entity):
     service_prefix: str = "omsi"
     command_timeout: int = Field(default=120, ge=1)
     pull_timeout: int = Field(default=600, ge=1)
+    apt_lock_timeout: int = Field(default=180, ge=1)
+    apt_lock_retry_interval: int = Field(default=5, ge=1)
     startup_timeout: int = Field(default=180, ge=1)
     readiness_attempts: int = Field(default=30, ge=1)
     readiness_interval: float = Field(default=1, gt=0)

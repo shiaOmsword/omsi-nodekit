@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError as PydanticValidationError
 
 from app.agent.adaptive_deployment import AdaptiveDeployment
+from app.agent.caddy_config import standalone_config
 from app.agent.caddy_reuse import ExistingCaddy
 from app.agent.context import AgentContext
 from app.agent.database import PanelDatabase
@@ -19,6 +20,7 @@ from app.agent.diagnostics import Diagnostics
 from app.agent.host import HostEnvironment
 from app.agent.native_release import NativeRelease
 from app.agent.panel_api import InboundProvisioner, PanelAPI
+from app.agent.subscriptions import public_base
 from app.create_app import create_app
 from app.entities import (
     DeploymentTarget,
@@ -32,6 +34,7 @@ from app.ports import JobRepository, NodeRepository
 from app.services import NodeService
 from app.services.discovery_config import DiscoveryConfigService
 from framework.entities import ValidationError
+from framework.network.execute import ProcessError
 from tests.conftest import create_database
 
 ORIGINAL_NATIVE_INSTALL = NativeRelease.install
@@ -183,6 +186,46 @@ def test_native_and_docker_rendering_and_port_conflicts(renderer, node):
     assert "network_mode: host" in renderer.artifacts(docker)["compose.yaml"]
 
 
+def test_caddy_ip_mode_keeps_existing_docker_and_subscription_contract(renderer, node):
+    target = Node.model_validate(
+        {
+            **node.export_config(),
+            "caddy": {
+                **node.caddy.model_dump(),
+                "enabled": True,
+                "domain": node.ssh.host,
+                "tls_mode": "internal",
+            },
+            "deployment": {"role": "exit", "panel_runtime": "docker", "caddy_mode": "docker"},
+        }
+    )
+    files = renderer.artifacts(target)
+    assert "https://203.0.113.10:2096" in files["Caddyfile"]
+    assert "tls internal" in files["Caddyfile"] and "issuer acme" not in files["Caddyfile"]
+    assert "reverse_proxy 127.0.0.1:2097" in files["Caddyfile"]
+    assert "caddy:" in files["compose.yaml"] and "network_mode: host" in files["compose.yaml"]
+    assert "@admin_panel" not in files["Caddyfile"]
+    assert public_base(target.export_config()) == "https://203.0.113.10:2096/sub/"
+    assert "local CA" in " ".join(renderer.plan(target, "fresh")["steps"])
+
+
+@pytest.mark.parametrize("address", ["example.com", "256.0.0.1"])
+def test_caddy_internal_requires_an_ipv4_address(node, address):
+    data = node.export_config()
+    data["caddy"].update(enabled=True, domain=address, tls_mode="internal")
+    with pytest.raises(PydanticValidationError, match="literal IPv4"):
+        Node.model_validate(data)
+
+
+def test_legacy_caddy_rendering_without_tls_mode_is_unchanged(node, renderer):
+    data = node.export_config()
+    data["caddy"].update(enabled=True, domain="vpn.example.com")
+    data["caddy"].pop("tls_mode")
+    rendered = standalone_config(data)
+    assert rendered == renderer.caddyfile(Node.model_validate(data))
+    assert "issuer acme" in rendered and "tls internal" not in rendered
+
+
 @pytest.fixture
 def adaptive(tmp_path, node, renderer, settings, monkeypatch):
     data = {**node.export_config(), "deployment": {"panel_runtime": "native"}}
@@ -209,6 +252,74 @@ def adaptive(tmp_path, node, renderer, settings, monkeypatch):
     monkeypatch.setattr("app.agent.adaptive_deployment.architecture", lambda: "amd64")
     monkeypatch.setattr(NativeRelease, "install", lambda *a: None)
     return deployment, tmp_path / "new-node", []
+
+
+@pytest.mark.parametrize("operation", ["update", "install"])
+def test_apt_lock_is_retried_without_stopping_the_owner(adaptive, monkeypatch, capsys, operation):
+    deployment, _, calls = adaptive
+
+    def command(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise ProcessError(
+                "E: Could not get lock /var/lib/dpkg/lock-frontend. "
+                "It is held by process 2932 (unattended-upgr)"
+            )
+        return ""
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.sleep", lambda _: None)
+    deployment._apt(operation)
+    expected = ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", operation]
+    assert calls == [expected, expected]
+    assert "APT/dpkg is busy" in capsys.readouterr().out
+
+
+def test_apt_lock_wait_is_bounded(adaptive, monkeypatch):
+    deployment, _, calls = adaptive
+    deployment.context.policy.update(apt_lock_timeout=10, apt_lock_retry_interval=5)
+    elapsed = [0]
+
+    def command(args, **kwargs):
+        calls.append(args)
+        raise ProcessError(
+            "E: Could not get lock /var/lib/apt/lists/lock: Resource temporarily unavailable"
+        )
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.monotonic", lambda: elapsed[0])
+
+    def sleep(wait):
+        elapsed[0] += wait
+
+    monkeypatch.setattr("app.agent.adaptive_deployment.time.sleep", sleep)
+    with pytest.raises(ProcessError, match="Could not get lock"):
+        deployment._apt("update")
+    assert elapsed[0] == 10
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "E: Unable to locate package docker-compose-v2",
+        "E: Could not get lock /var/lib/dpkg/lock-frontend - open (13: Permission denied)",
+    ],
+)
+def test_apt_other_errors_fail_immediately(adaptive, monkeypatch, reason):
+    deployment, _, calls = adaptive
+
+    def command(args, **kwargs):
+        calls.append(args)
+        raise ProcessError(reason)
+
+    monkeypatch.setattr(deployment.context, "command", command)
+    monkeypatch.setattr(
+        "app.agent.adaptive_deployment.time.sleep", lambda _: pytest.fail("No retry")
+    )
+    with pytest.raises(ProcessError, match="E:"):
+        deployment._apt("install")
+    assert len(calls) == 1
 
 
 def test_native_fresh_needs_no_docker_and_does_not_replace_xui(adaptive, monkeypatch):

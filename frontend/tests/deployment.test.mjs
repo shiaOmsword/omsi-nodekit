@@ -6,7 +6,7 @@ import { compiled } from './helpers/compiled.mjs';
 
 const { DeploymentModal } = compiled('features/nodes/DeploymentModal.js');
 const { DiscoveryModal } = compiled('features/nodes/DiscoveryModal.js');
-const { defaultTarget } = compiled('app/config.js');
+const { defaultTarget, dockerIpPreset } = compiled('app/config.js');
 const { InstallationReportView } = compiled('features/nodes/InstallationReportView.js');
 const { messages } = compiled('framework/messages/index.js');
 const noop = () => {};
@@ -74,6 +74,24 @@ test('deployment modal recommends Docker and Caddy without inventing REALITY ide
   assert.ok(html.includes('Сохранить параметры'));
   assert.ok(html.includes('Inbound не заданы'));
   assert.ok(!html.includes('privateKey'));
+});
+
+test('IP deployment preset uses the SSH IPv4 and keeps Docker and local TLS explicit', () => {
+  assert.deepEqual(dockerIpPreset('203.0.113.10'), {
+    runtime: 'docker', caddy: 'docker', tls_mode: 'internal', domain: '203.0.113.10',
+  });
+  assert.equal(dockerIpPreset('exit.example.com'), null);
+  assert.equal(dockerIpPreset('256.0.0.1'), null);
+  const html = renderToStaticMarkup(
+    React.createElement(DeploymentModal, {
+      record: { ...record, yaml: record.yaml + 'caddy:\n  enabled: true\n  domain: 203.0.113.10\n  tls_mode: internal\n' },
+      report: null, busy: false, error: '', onClose: noop, onSave: noop,
+    }),
+  );
+  assert.ok(html.includes('Docker + Caddy · по IP'));
+  assert.ok(html.includes('IPv4 сервера'));
+  assert.ok(html.includes('корневой сертификат Caddy'));
+  assert.ok(html.includes('https://203.0.113.10:2096'));
 });
 
 test('discovery modal requires an explicit optional Caddy choice and disables busy form', () => {

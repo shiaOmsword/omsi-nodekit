@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { DeploymentTarget, InstallationReport, NodeRecord, RestoreProfile } from '../../types';
 import { api, getErrorMessage } from '../../api';
-import { defaultTarget, readConfig, writeConfig } from '../../app/config';
+import { defaultTarget, dockerIpPreset, isIPv4, readConfig, writeConfig } from '../../app/config';
 import { Button, FormDialog, FormFields } from '../../framework/components';
 import type { FormField, FormValues } from '../../framework/components';
 
@@ -48,15 +48,17 @@ export function DeploymentModal({
     caddy: target.caddy_mode,
     caddy_id: report?.caddy.find((p) => p.id === target.caddy_id || 'docker:' + p.container === target.caddy_id)?.id || target.caddy_id || '',
     domain: source.caddy?.domain || '',
+    tls_mode: source.caddy?.tls_mode || 'acme',
     https_port: String(source.caddy?.https_port || 2096),
     subscription_port: String(source.panel?.subscription_port || 2097),
     install_docker: target.install_docker,
     manage_ufw: target.manage_ufw ?? true,
     manage_caddy_ports: target.manage_caddy_ports ?? true,
   });
+  const ipPreset = dockerIpPreset(source.ssh.host);
   const proxies = report?.caddy || [];
   const installed = !!report?.panels.some((p) => p.installation === 'managed' && p.active);
-  const selectedProxy = proxies.find((p) => p.id === values.caddy_id);
+  const selectedProxy = values.caddy === 'existing' ? proxies.find((p) => p.id === values.caddy_id) : undefined;
   const unpublished = values.caddy === 'existing' && selectedProxy?.installation === 'docker' &&
     selectedProxy.network_mode !== 'host' && !selectedProxy.published_ports.some((p) =>
       p.endsWith(`:${Number(values.https_port)}->${Number(values.https_port)}/tcp`));
@@ -119,10 +121,22 @@ export function DeploymentModal({
     ...(values.caddy !== 'none'
       ? ([
           {
+            name: 'tls_mode',
+            label: 'Сертификат HTTPS',
+            type: 'select',
+            options: [
+              { value: 'acme', label: 'Домен · публичный ACME' },
+              { value: 'internal', label: 'IP · локальный CA Caddy' },
+            ],
+          },
+          {
             name: 'domain',
-            label: 'Домен подписок',
+            label: values.tls_mode === 'internal' ? 'IPv4 сервера' : 'Домен подписок',
             required: true,
-            placeholder: 'sub.example.com',
+            placeholder: values.tls_mode === 'internal' ? source.ssh.host : 'sub.example.com',
+            hint: values.tls_mode === 'internal'
+              ? 'Адрес из SSH подставляется автоматически, если это IPv4. Клиенту потребуется доверенный корневой сертификат Caddy.'
+              : undefined,
           },
           {
             name: 'https_port',
@@ -148,6 +162,10 @@ export function DeploymentModal({
   function change(name: string, value: string | boolean) {
     setValues((v) => {
       const next = { ...v, [name]: value };
+      if (name === 'tls_mode') {
+        if (value === 'internal' && isIPv4(source.ssh.host)) next.domain = source.ssh.host;
+        if (value === 'acme' && isIPv4(String(v.domain))) next.domain = '';
+      }
       if (name === 'caddy_id') {
         const proxy = proxies.find((p) => p.id === value);
         if (
@@ -192,7 +210,7 @@ export function DeploymentModal({
   function submit() {
     if (backupId && !profile) return;
     const data = readConfig(record.yaml);
-    const proxy = proxies.find((p) => p.id === values.caddy_id);
+    const proxy = selectedProxy;
     const bind =
       values.caddy === 'existing'
         ? proxy
@@ -221,6 +239,7 @@ export function DeploymentModal({
       enabled: values.caddy !== 'none',
       ...(values.caddy === 'none' ? { panel_access: { mode: 'disabled' as const } } : {}),
       domain: String(values.domain) || 'vpn.example.com',
+      tls_mode: values.caddy !== 'none' && values.tls_mode === 'internal' ? 'internal' : 'acme',
       https_port: Number(values.https_port),
     };
     if (proxy?.config_path) data.caddy.config_path = proxy.config_path;
@@ -240,7 +259,10 @@ export function DeploymentModal({
       error={error || profileError}
       submit="Сохранить параметры"
     >
-      {!installed && <p><Button onClick={() => setValues(v => ({ ...v, runtime: 'docker', caddy: v.caddy === 'existing' && selectedProxy?.active ? 'existing' : 'docker' }))}>Docker + Caddy · рекомендуемый вариант</Button></p>}
+      {!installed && <div className="row-actions">
+        <Button onClick={() => setValues(v => ({ ...v, runtime: 'docker', caddy: v.caddy === 'existing' && selectedProxy?.active ? 'existing' : 'docker', tls_mode: 'acme', domain: isIPv4(String(v.domain)) ? '' : v.domain }))}>Docker + Caddy · домен</Button>
+        <Button disabled={!ipPreset} onClick={() => ipPreset && setValues(v => ({ ...v, ...ipPreset }))}>Docker + Caddy · по IP</Button>
+      </div>}
       {backupId && <div className="form-section"><h3>Пути из выбранного бэкапа</h3>
         {profile ? <p>Панель: <code>{profile.base_path}</code> · подписки: <code>{profile.subscription_path}</code>. Сохраняются для совместимости с существующими ссылками.</p> : <p>{profileLoading ? 'Читаю пути из выбранного бэкапа…' : 'Не удалось получить пути; сохранение заблокировано до успешного чтения выбранного бэкапа.'}</p>}
         <p className="feature-hint">Источник SQLite может быть native или Docker. Окружение назначения выбирается выше; клиенты, WG-ключи и маршруты остаются в базе. Установка возможна на пустую цель.</p>
@@ -249,6 +271,7 @@ export function DeploymentModal({
       {values.caddy !== 'none' && <div className="form-section">
         <h3>Публичный адрес подписок</h3>
         <code className="subscription-template">https://{String(values.domain) || 'домен'}{Number(values.https_port) === 443 ? '' : ':' + values.https_port}{source.panel?.subscription_path || '/sub/'}&lt;ID подписки&gt;</code>
+        {values.tls_mode === 'internal' && <p className="report-warning">Это HTTPS с локальным CA, без DNS и публичного сертификата. Импортируй корневой сертификат Caddy в доверенное хранилище каждого клиента; проверку TLS не отключай.</p>}
         {selectedProxy && <p className="feature-hint">Опубликовано в Caddy: {selectedProxy.published_ports.join(', ') || 'нет публикаций / сеть хоста'}</p>}
         {unpublished && <p className="report-warning">Порт {String(values.https_port)} не опубликован в общем Caddy.
           {' '}Требуется {String(values.https_port)}:{String(values.https_port)}/tcp.

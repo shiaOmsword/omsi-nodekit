@@ -253,6 +253,8 @@ WantedBy=multi-user.target
         }:
             steps.append(message_text(MessageKey.PLAN_READ_ONLY))
         if action in {"fresh", "restore", "configure", "attach_caddy"}:
+            if node.caddy.enabled and node.caddy.tls_mode == "internal":
+                steps.append(message_text(MessageKey.DEPLOYMENT_CADDY_INTERNAL_PLAN))
             access = node.caddy.panel_access
             steps.append(
                 message_text(

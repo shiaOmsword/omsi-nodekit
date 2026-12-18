@@ -11,6 +11,7 @@ from pathlib import Path
 from app.defaults import XUI_DATABASE_FILE
 from framework.messages import MessageKey
 from framework.messages import text as message_text
+from framework.network.execute import ProcessError
 
 from .caddy_reuse import ExistingCaddy
 from .native_release import NativeRelease, architecture
@@ -24,6 +25,30 @@ class AdaptiveDeployment:
     def __init__(self, context, host, database, diagnostics, inspector):
         self.context, self.host = context, host
         self.database, self.diagnostics, self.inspector = database, diagnostics, inspector
+
+    def _apt(self, *args):
+        context = self.context
+        timeout = context.policy["apt_lock_timeout"]
+        deadline = time.monotonic() + timeout
+        waiting = False
+        while True:
+            try:
+                return context.command(
+                    ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", *args],
+                    timeout=context.policy["pull_timeout"],
+                )
+            except ProcessError as exc:
+                detail = str(exc)
+                locked = "Could not get lock" in detail and (
+                    "held by process" in detail or "Resource temporarily unavailable" in detail
+                )
+                remaining = deadline - time.monotonic()
+                if not locked or remaining <= 0:
+                    raise
+                if not waiting:
+                    context.emit(message_text(MessageKey.DEPLOYMENT_APT_LOCK_WAIT, timeout=timeout))
+                    waiting = True
+                time.sleep(min(context.policy["apt_lock_retry_interval"], remaining))
 
     def _docker(self):
         target = self.context.node["deployment"]
@@ -39,20 +64,9 @@ class AdaptiveDeployment:
                 for line in os_release.splitlines()
             ):
                 raise RuntimeError(message_text(MessageKey.DEPLOYMENT_DOCKER_UNAVAILABLE))
-            self.context.command(["apt-get", "update"], timeout=self.context.policy["pull_timeout"])
+            self._apt("update")
             self.context.command(["apt-cache", "show", "docker-compose-v2"])
-            self.context.command(
-                [
-                    "env",
-                    "DEBIAN_FRONTEND=noninteractive",
-                    "apt-get",
-                    "install",
-                    "-y",
-                    "docker.io",
-                    "docker-compose-v2",
-                ],
-                timeout=self.context.policy["pull_timeout"],
-            )
+            self._apt("install", "-y", "docker.io", "docker-compose-v2")
             self.context.command(["systemctl", "enable", "--now", "docker"])
         self.context.command(["docker", "info", "--format", "{{.ServerVersion}}"])
         self.context.command(["docker", "compose", "version"])

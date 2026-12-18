@@ -27,7 +27,7 @@ export interface NodeConfig {
     subscription_path?: string;
     [key: string]: unknown;
   };
-  caddy?: { panel_access?: PanelAccessConfig; enabled?: boolean; domain?: string; https_port?: number; [key: string]: unknown };
+  caddy?: { panel_access?: PanelAccessConfig; enabled?: boolean; domain?: string; https_port?: number; tls_mode?: 'acme' | 'internal'; [key: string]: unknown };
   deployment?: DeploymentTarget | null;
   [key: string]: unknown;
 }
@@ -53,6 +53,15 @@ export function tryConfig(text: string): NodeConfig | null {
     return null;
   }
 }
+export function isIPv4(host: string): boolean {
+  const parts = host.split('.');
+  return parts.length === 4 && parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+}
+
+export function dockerIpPreset(host: string) {
+  return isIPv4(host) ? { runtime: 'docker', caddy: 'docker', tls_mode: 'internal', domain: host } as const : null;
+}
+
 export const defaultTarget = (): DeploymentTarget => ({
   role: 'exit',
   panel_runtime: 'docker',

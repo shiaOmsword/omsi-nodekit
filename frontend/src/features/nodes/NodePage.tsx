@@ -367,7 +367,7 @@ export function NodePage({
                               ? 'без Caddy'
                               : config.deployment.caddy_mode === 'existing'
                                 ? 'общий Caddy'
-                                : 'новый Caddy')
+                                : config.caddy?.tls_mode === 'internal' ? 'новый Caddy по IP' : 'новый Caddy')
                           : 'Выбери способ установки и HTTPS-сценарий.'}
                       </p>
                     </div>
