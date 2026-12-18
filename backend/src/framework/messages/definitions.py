@@ -152,6 +152,8 @@ MESSAGES = MappingProxyType(
         MessageKey.INBOUNDS_UNREADABLE: "Inbound inventory is unavailable or exceeds the discovery limit; no client or inbound was changed",
         MessageKey.DEPLOYMENT_BIND_INVALID: "Subscription listener must use loopback or the selected Caddy bridge gateway",
         MessageKey.DEPLOYMENT_CADDY_SELECTION: "Select one existing Caddy instance explicitly",
+        MessageKey.DEPLOYMENT_CADDY_IP_REQUIRED: "Caddy IP mode requires a literal IPv4 address in caddy.domain",
+        MessageKey.DEPLOYMENT_CADDY_INTERNAL_PLAN: "Serve HTTPS on the configured IP with Caddy's local CA; clients must trust its root certificate (no public ACME certificate)",
         MessageKey.DEPLOYMENT_INBOUNDS_DUPLICATE: "Inbound names and ports must be unique",
         MessageKey.DEPLOYMENT_CADDY_MISMATCH: "caddy.enabled must match deployment.caddy_mode",
         MessageKey.DEPLOYMENT_API_VERSION: "Automatic inbounds require the pinned 3x-ui 3.11.0 release",

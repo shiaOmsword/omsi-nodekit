@@ -53,6 +53,8 @@ def access_status(context, inspector):
         result["configured"] = (
             applied == desired
             and inspector.selected.get("settings", {}).get("webListen") == panel_bind(saved)
+            and saved["caddy"].get("tls_mode", "acme")
+            == context.node["caddy"].get("tls_mode", "acme")
             and all(
                 saved["caddy"].get(k) == context.node["caddy"].get(k)
                 for k in ("domain", "https_port")

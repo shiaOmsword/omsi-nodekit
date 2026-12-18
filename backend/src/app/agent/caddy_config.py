@@ -36,12 +36,13 @@ def panel_route(node):
 def subscription_site(node):
     panel, caddy = node["panel"], node["caddy"]
     bind = (node.get("deployment") or {}).get("subscription_bind", "127.0.0.1")
+    tls = (
+        "    tls internal"
+        if caddy.get("tls_mode") == "internal"
+        else "    tls {\n        issuer acme {\n            disable_tlsalpn_challenge\n        }\n    }"
+    )
     return f"""https://{caddy["domain"]}:{caddy["https_port"]} {{
-    tls {{
-        issuer acme {{
-            disable_tlsalpn_challenge
-        }}
-    }}
+{tls}
     @subscriptions path {panel["subscription_path"]}*
     handle @subscriptions {{
         reverse_proxy {bind}:{panel["subscription_port"]}

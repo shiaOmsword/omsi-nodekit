@@ -163,6 +163,8 @@ class MessageKey(StrEnum):
     INBOUNDS_UNREADABLE = "inbounds_unreadable"
     DEPLOYMENT_BIND_INVALID = "deployment_bind_invalid"
     DEPLOYMENT_CADDY_SELECTION = "deployment_caddy_selection"
+    DEPLOYMENT_CADDY_IP_REQUIRED = "deployment_caddy_ip_required"
+    DEPLOYMENT_CADDY_INTERNAL_PLAN = "deployment_caddy_internal_plan"
     DEPLOYMENT_INBOUNDS_DUPLICATE = "deployment_inbounds_duplicate"
     DEPLOYMENT_CADDY_MISMATCH = "deployment_caddy_mismatch"
     DEPLOYMENT_API_VERSION = "deployment_api_version"
