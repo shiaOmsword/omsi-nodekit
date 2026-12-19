@@ -108,9 +108,11 @@ def valid_name(value):
 
 def certificate_expiry(path):
     output = command(["openssl", "x509", "-in", path, "-enddate", "-noout"]).decode().strip()
-    return datetime.strptime(output.split("=", 1)[1], "%b %d %H:%M:%S %Y %Z").replace(
-        tzinfo=timezone.utc
-    ).isoformat()
+    return (
+        datetime.strptime(output.split("=", 1)[1], "%b %d %H:%M:%S %Y %Z")
+        .replace(tzinfo=timezone.utc)
+        .isoformat()
+    )
 
 
 def remaining(path, seconds):
@@ -181,7 +183,17 @@ class ListenerPKI:
                 encoding="ascii",
             )
             command(
-                ["openssl", "req", "-new", "-key", self.key, "-subj", "/CN=Nodekit SSH TLS", "-out", csr]
+                [
+                    "openssl",
+                    "req",
+                    "-new",
+                    "-key",
+                    self.key,
+                    "-subj",
+                    "/CN=Nodekit SSH TLS",
+                    "-out",
+                    csr,
+                ]
             )
             command(
                 [
@@ -209,7 +221,14 @@ class ListenerPKI:
 
     def verify(self, path, name, *, allow_expired=False):
         args = [
-            "openssl", "verify", "-purpose", "sslserver", "-verify_hostname", name, "-CAfile", self.ca
+            "openssl",
+            "verify",
+            "-purpose",
+            "sslserver",
+            "-verify_hostname",
+            name,
+            "-CAfile",
+            self.ca,
         ]
         if allow_expired:
             args.append("-no_check_time")
@@ -244,7 +263,16 @@ class ListenerPKI:
             ]
         )
         command(
-            ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", self.key]
+            [
+                "openssl",
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:3072",
+                "-out",
+                self.key,
+            ]
         )
         self.ca_key.chmod(0o600)
         self.key.chmod(0o600)

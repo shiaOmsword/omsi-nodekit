@@ -268,7 +268,9 @@ class TLSListener:
             self.pki.probe(self.server_name)
             write_new(
                 self.marker,
-                json.dumps(self.pki.identity(self.ssh_port, self.server_name, self.source)).encode(),
+                json.dumps(
+                    self.pki.identity(self.ssh_port, self.server_name, self.source)
+                ).encode(),
             )
             timer_started = True
             context.command(["systemctl", "enable", "--now", self.pki.timer])
