@@ -14,6 +14,7 @@ export const actionLabels: Record<Action, { title: string; description: string }
   tunnel_control: { title: 'Включение / выключение туннелей', description: 'Изменить состояние выбранных служб SSH и их автозапуск.' },
   xray: { title: 'Настройка маршрутизации Xray', description: 'Создать балансировщик или сохранить маршрут выбранных inbound.' },
   tunnel_route: { title: 'Inbound общего SSH-выхода', description: 'Направить несколько inbound через установленный туннель или пул.' },
+  tls_renew: { title: 'Продление TLS-сертификата', description: 'Выпустить новый серверный сертификат под прежним CA независимо от срока.' },
   tunnel_tls: { title: 'Настройка SSH-TLS', description: 'Подготовить или переиспользовать TLS-сервер и применить транспорт к выбранному SSH-туннелю.' },
   tunnel_restart: { title: 'Перезапуск SSH-туннелей', description: 'Перезапустить выбранные службы SSH из YAML и проверить их процессы и локальные порты.' },
   tunnel: { title: 'SSH-выход', description: 'Создать SSH-туннель и направить выбранный inbound через выходную ноду.' },

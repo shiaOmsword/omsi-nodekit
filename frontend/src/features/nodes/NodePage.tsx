@@ -29,6 +29,7 @@ import type { BenchmarkProfile } from '../../types';
 import { PanelAccessReport } from './PanelAccessReport';
 import { NetworkReport } from './NetworkReport';
 import { TunnelHistoryPanel } from './TunnelHistoryPanel';
+import { TLSListenerPanel } from './TLSListenerPanel';
 
 const actionIcons = {
   check: ShieldCheck,
@@ -47,6 +48,7 @@ const actionIcons = {
   tunnel: Activity,
   tunnel_restart: Activity,
   tunnel_tls: ShieldCheck,
+  tls_renew: ShieldCheck,
   tunnel_route: Activity,
   tunnel_setup: Activity,
   tunnel_control: Activity,
@@ -83,6 +85,7 @@ export function NodePage({
   onTunnel,
   onRestartTunnels,
   onTunnelTLS,
+  onTLSRenew,
   onTunnelRoutes,
   onBalancer,
   onControlTunnels,
@@ -113,6 +116,7 @@ export function NodePage({
   onTunnel: () => void;
   onRestartTunnels: (names: string[]) => void;
   onTunnelTLS: (name: string) => void;
+  onTLSRenew: (port: number, expectedCA: string) => void;
   onTunnelRoutes: () => void;
   onBalancer: () => void;
   onControlTunnels: (names: string[], operation: 'enable' | 'disable') => void;
@@ -323,7 +327,7 @@ export function NodePage({
       {route.tab === 'operations' &&
         (!action ? (
           <div className="operation-grid">
-            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
+            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
               const Icon = actionIcons[id];
               return (
                 <button
@@ -524,6 +528,8 @@ export function NodePage({
           onDelete={(item) => onInbound(item, true)} onTest={onTraffic} onClient={onClient} onPublish={onPublishXHTTP} onRestoreClients={onRestoreClients} />) :
           <EmptyState title="Нужен актуальный отчёт выбранной панели" description="Запусти обнаружение и выбери установку 3x-ui." />}</div></section>}
       {route.tab === 'overview' && <PanelAccessReport record={node} report={report} locked={locked} onSettings={onPanelAccess} />}
+      {route.tab === 'tunnels' && <TLSListenerPanel items={report?.tls_listeners} busy={locked}
+        onRefresh={() => onPlan('check')} onRenew={onTLSRenew} />}
       {route.tab === 'tunnels' && <section className="card">
         <div className="section-heading">
           <div><h2>SSH-туннели</h2><p>Отдельные процессы systemd, локальные TCP-порты и маршруты Xray. Состояние службы не равно проверке выхода.</p></div>

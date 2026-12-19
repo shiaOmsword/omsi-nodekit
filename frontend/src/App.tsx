@@ -708,6 +708,9 @@ export default function App() {
             onTunnelRoutes={() => {
               if (w.selected && reportJob?.report && requireSaved()) showModal({ kind: 'tunnel-routes', record: w.selected, report: reportJob.report });
             }}
+            onTLSRenew={(port, expected_ca_sha256) => {
+              if (w.selected && requireSaved()) void preview(w.selected, 'tls_renew', null, { tls_renew: { port, expected_ca_sha256 } });
+            }}
             onTunnelTLS={(name) => {
               if (w.selected && requireSaved()) showModal({ kind: 'tunnel-tls', record: w.selected, name });
             }}

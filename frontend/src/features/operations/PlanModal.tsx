@@ -49,7 +49,7 @@ export function PlanModal({
             loading={busy}
             icon={<Play size={16} />}
           >
-            {plan?.options?.inbound?.operation === 'delete' ? 'Удалить inbound' : plan?.options?.subscription_maintenance?.mode === 'clear_server_cache' ? 'Перезапустить 3x-ui' : action === 'tunnel_control' ? (plan?.options?.tunnel_control?.operation === 'disable' ? 'Выключить туннели' : 'Включить туннели') : action === 'xray' ? 'Сохранить в Xray' : action === 'tunnel_route' ? 'Применить маршруты' : action === 'tunnel_tls' ? 'Применить SSH-TLS' : action === 'tunnel_restart' ? 'Перезапустить туннели' : 'Запустить операцию'}
+            {plan?.options?.inbound?.operation === 'delete' ? 'Удалить inbound' : plan?.options?.subscription_maintenance?.mode === 'clear_server_cache' ? 'Перезапустить 3x-ui' : action === 'tunnel_control' ? (plan?.options?.tunnel_control?.operation === 'disable' ? 'Выключить туннели' : 'Включить туннели') : action === 'xray' ? 'Сохранить в Xray' : action === 'tunnel_route' ? 'Применить маршруты' : action === 'tls_renew' ? 'Продлить сейчас' : action === 'tunnel_tls' ? 'Применить SSH-TLS' : action === 'tunnel_restart' ? 'Перезапустить туннели' : 'Запустить операцию'}
           </Button>
         </>
       }
@@ -62,9 +62,9 @@ export function PlanModal({
           <>
             <div className="plan-context">
               <span
-                className={'tag ' + (['fresh', 'restore', 'configure', 'attach_caddy', 'inbound', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'subscription_maintenance', 'tcp_tuning', 'system_restore', 'wireguard'].includes(action) ? 'tag-warning' : '')}
+                className={'tag ' + (['fresh', 'restore', 'configure', 'attach_caddy', 'inbound', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'subscription_maintenance', 'tcp_tuning', 'system_restore', 'wireguard'].includes(action) ? 'tag-warning' : '')}
               >
-                {['fresh', 'restore', 'configure', 'attach_caddy', 'inbound', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'tcp_tuning', 'system_restore', 'wireguard'].includes(action) || (action === 'subscription_maintenance' && plan.options?.subscription_maintenance?.mode === 'clear_server_cache')
+                {['fresh', 'restore', 'configure', 'attach_caddy', 'inbound', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'tcp_tuning', 'system_restore', 'wireguard'].includes(action) || (action === 'subscription_maintenance' && plan.options?.subscription_maintenance?.mode === 'clear_server_cache')
                   ? 'Изменяет сервер'
                   : 'Сервисы на VPS не изменяются'}
               </span>
@@ -137,6 +137,7 @@ export function PlanModal({
             {action === 'xray' && plan.options?.xray?.operation === 'balancer' && <p className="feature-hint">Создать {plan.options.xray.tag}: roundRobin, участники {plan.options.xray.members.join(', ')}, fallback {plan.options.xray.fallback_tag}. При direct трафик после отказа всех участников может выходить через эту VPS. Маршруты inbound сохраняются; Xray перезапустится.</p>}
             {action === 'xray' && plan.options?.xray?.operation === 'route' && <p className="feature-hint">{plan.options.xray.rule_index === undefined ? 'Новое правило в конце таблицы' : `Изменить правило #${plan.options.xray.rule_index + 1}`}: inbound #{plan.options.xray.inbounds.map(i => i.id).join(', #')} → {plan.options.xray.balancer_tag}. Выбранный список заменяется целиком; остальные правила сохраняют свой порядок. Xray перезапустится.</p>}
             {action === 'tunnel_route' && <p className="feature-hint">SSH-выход {plan.options?.tunnel_route?.name}: выбранные inbound #{plan.options?.tunnel_route?.inbounds.map(i => i.id).join(', #')}. Список заменяется целиком. SSH-службы, ключи, европейский outbound и параметры пула сохраняются; Xray может перезапуститься. Снятые inbound возвращаются к остальным правилам, которые могут вести в direct.</p>}
+            {action === 'tls_renew' && <p className="feature-hint">Досрочно заменить серверный сертификат TLS-порта {plan.options?.tls_renew?.port}. CA, SSH-ключи и YAML не меняются. Перезапуск общего TLS-сервера прервёт соединения всех его туннелей. При неудачной проверке выполняется откат.</p>}
             {action === 'tunnel_tls' && <p className="feature-hint">Туннель: {plan.options?.tunnel_tls?.name}. {plan.options?.tunnel_tls?.reuse_name ? 'Переиспользуется готовый TLS-сервер.' : 'Будет подготовлен отдельный TLS-сервер на EU-ноде.'} При успешной проверке SSH обновится служба и YAML выбранного туннеля. Соединения через него кратковременно прервутся.</p>}
             {action === 'tunnel_restart'  && <p className="feature-hint">Будут последовательно перезапущены SSH-туннели: {plan.options?.tunnel_restart?.names.join(', ')}. VPN-трафик через них кратковременно прервётся. Xray, Caddy, маршруты, ключи и автозапуск сохраняются. При ошибке операция остановится; уже перезапущенные соединения не откатываются.</p>}
             {action === 'tunnel' && plan.options?.tunnel?.members?.length && <p className="feature-hint">Пул поднимет несколько независимых systemd SSH-процессов и создаст roundRobin с observatory и fallback=blocked. Один общий выходной сервер не заменяет независимое резервирование. Xray будет перезапущен.</p>}

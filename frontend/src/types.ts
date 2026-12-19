@@ -8,7 +8,7 @@ export interface NodeSummary {
 export interface NodeRecord extends NodeSummary {
   yaml: string;
 }
-export type Action = 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_tls' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
+export type Action = 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_tls' | 'tls_renew' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
 export interface BackupClientCatalog {
   inbounds: {
     id: number;
@@ -37,6 +37,7 @@ export interface JobOptions {
   wireguard?: { operation: 'create' | 'restore'; remark: string; domain: string; port: number;
     mtu: number; dns: string; subnet: string; client_email: string; source_inbound_id?: number; source_ipv6?: boolean };
   tunnel_restart?: { names: string[] };
+  tls_renew?: { port: number; expected_ca_sha256: string };
   tunnel_tls?: { name: string; exit_node_id: string; exit_revision: string; reuse_name?: string;
     port?: number; server_name?: string; source_ip?: string };
   tunnel_route?: { kind: 'tunnel' | 'pool'; name: string; expected_exit_fingerprint: string; inbounds: { id: number; expected_fingerprint: string }[] };
@@ -254,6 +255,13 @@ export interface TunnelFinding {
   enabled: boolean;
   history?: TunnelHistory | null;
 }
+export interface TLSListenerFinding {
+  port: number; mode: 'managed' | 'legacy' | 'invalid';
+  server_name?: string | null; not_after?: string | null; ca_not_after?: string | null;
+  ca_sha256?: string | null; timer_active: boolean;
+  last_state: 'ok' | 'renewed' | 'error' | 'unknown';
+  last_attempt?: string | null; error?: string | null;
+}
 export interface InstallationReport {
   panel_access?: { mode: 'disabled' | 'basic_auth' | 'ip_allowlist'; configured: boolean; backend_host: string; public_url: string | null };
   routing?: XrayRoutingFinding | null;
@@ -278,6 +286,7 @@ export interface InstallationReport {
   network_checks?: { name: string; state: 'ok' | 'error' | 'warning' | 'not_checked'; detail: string }[];
   traffic_checks?: { name: string; state: 'ok' | 'error' | 'warning' | 'not_checked'; detail: string }[];
   tunnels?: TunnelFinding[];
+  tls_listeners?: TLSListenerFinding[];
   egress?: { readable: boolean; default_tag?: string | null; outbounds: { tag: string; protocol: string; via: string | null }[];
     rules: {index: number; inbound_tags: string[]; outbound_tag: string; balancer_tag: string; conditional: boolean}[]; warnings: string[] } | null;
 }
