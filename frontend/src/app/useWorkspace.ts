@@ -90,6 +90,21 @@ export function useWorkspace() {
         });
     return () => controller.abort();
   }, []);
+  const selectedRevision = nodes.find(n => n.id === selected?.id)?.revision;
+  useEffect(() => {
+    if (!selected || yaml !== selected.yaml || busy || !selectedRevision ||
+        selectedRevision === selected.revision) return;
+    const controller = new AbortController();
+    api<NodeRecord>('/nodes/' + selected.id, { signal: controller.signal })
+      .then(record => {
+        if (!controller.signal.aborted && nodeId.current === record.id) {
+          setSelected(record);
+          setYaml(record.yaml);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [selected, selectedRevision, yaml, busy]);
   useEffect(() => {
     const controller = new AbortController();
     setDraft(null);

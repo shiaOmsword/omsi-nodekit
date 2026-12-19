@@ -46,6 +46,7 @@ const actionIcons = {
   network_benchmark: Gauge,
   tunnel: Activity,
   tunnel_restart: Activity,
+  tunnel_tls: ShieldCheck,
   tunnel_route: Activity,
   tunnel_setup: Activity,
   tunnel_control: Activity,
@@ -81,6 +82,7 @@ export function NodePage({
   onTraffic,
   onTunnel,
   onRestartTunnels,
+  onTunnelTLS,
   onTunnelRoutes,
   onBalancer,
   onControlTunnels,
@@ -110,6 +112,7 @@ export function NodePage({
   onTraffic: (item: InboundFinding) => void;
   onTunnel: () => void;
   onRestartTunnels: (names: string[]) => void;
+  onTunnelTLS: (name: string) => void;
   onTunnelRoutes: () => void;
   onBalancer: () => void;
   onControlTunnels: (names: string[], operation: 'enable' | 'disable') => void;
@@ -320,7 +323,7 @@ export function NodePage({
       {route.tab === 'operations' &&
         (!action ? (
           <div className="operation-grid">
-            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
+            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
               const Icon = actionIcons[id];
               return (
                 <button
@@ -543,6 +546,7 @@ export function NodePage({
                   <td>{t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
                   <td>{live ? `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
                   <td><div className="row-actions"><Button small disabled={locked || !canDeploy} onClick={() => onRestartTunnels([t.name])}>Перезапустить</Button>
+                  <Button small disabled={locked || !canDeploy} onClick={() => onTunnelTLS(t.name)}>SSH-TLS</Button>
                   <Button small disabled={locked || !canDeploy || !live} onClick={() => onControlTunnels([t.name], live?.active || live?.enabled ? 'disable' : 'enable')}>{live?.active || live?.enabled ? 'Выключить' : 'Включить'}</Button></div></td></tr>; })}
             </tbody></table></div>}
           {sshTunnels.length > 0 && <TunnelHistoryPanel tunnels={(report?.tunnels || []).filter(t => sshTunnels.some(configured => configured.name === t.name))} observedAt={report?.observed_at} />}

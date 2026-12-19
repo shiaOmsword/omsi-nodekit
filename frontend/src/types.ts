@@ -8,7 +8,7 @@ export interface NodeSummary {
 export interface NodeRecord extends NodeSummary {
   yaml: string;
 }
-export type Action = 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
+export type Action = 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_tls' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
 export interface BackupClientCatalog {
   inbounds: {
     id: number;
@@ -37,6 +37,8 @@ export interface JobOptions {
   wireguard?: { operation: 'create' | 'restore'; remark: string; domain: string; port: number;
     mtu: number; dns: string; subnet: string; client_email: string; source_inbound_id?: number; source_ipv6?: boolean };
   tunnel_restart?: { names: string[] };
+  tunnel_tls?: { name: string; exit_node_id: string; exit_revision: string; reuse_name?: string;
+    port?: number; server_name?: string; source_ip?: string };
   tunnel_route?: { kind: 'tunnel' | 'pool'; name: string; expected_exit_fingerprint: string; inbounds: { id: number; expected_fingerprint: string }[] };
   system_restore?: { expected_fingerprint: string };
   network_benchmark?: BenchmarkProfile;
