@@ -201,6 +201,78 @@ def test_certificate_channel_rejects_private_keys():
         public_certificate("-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n")
 
 
+@pytest.fixture
+def ca_path(tmp_path, monkeypatch):
+    folder = tmp_path / "nodekit" / "tls"
+    monkeypatch.setattr(tunnel_tls_setup, "CA_DIRECTORY", folder)
+    # The CI runner is not root; preserve real mkdir/chmod while isolating the
+    # already-verified parent-directory ownership check.
+    monkeypatch.setattr(
+        tunnel_tls_setup,
+        "safe_directory",
+        lambda path: path.mkdir(mode=0o700, parents=True, exist_ok=True),
+    )
+    return folder / "exit-4444.pem"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX file modes")
+@pytest.mark.parametrize("existing", [False, True])
+def test_public_ca_readable_under_strict_umask(ca_path, tmp_path, monkeypatch, existing):
+    data = b"public CA"
+    monkeypatch.setattr(tunnel_tls_setup, "owned_file", Path.read_bytes)
+    parent_mode = tmp_path.stat().st_mode
+    nodekit, tls = ca_path.parent.parent, ca_path.parent
+    private_file = nodekit / "private-key.pem"
+    previous_umask = os.umask(0o077)
+    try:
+        if existing:
+            nodekit.mkdir()
+            tls.mkdir()
+            ca_path.write_bytes(data)
+            private_file.write_bytes(b"private")
+        tunnel_tls_setup.install_public_ca(ca_path, data)
+        if not existing:
+            private_file.write_bytes(b"private")
+        assert nodekit.stat().st_mode & 0o777 == 0o711
+        assert tls.stat().st_mode & 0o777 == 0o711
+        assert ca_path.stat().st_mode & 0o777 == 0o644
+        assert ca_path.read_bytes() == data
+        assert private_file.stat().st_mode & 0o777 == 0o600
+        assert private_file.read_bytes() == b"private"
+        assert tmp_path.stat().st_mode == parent_mode
+        # The retry is idempotent and never replaces an existing matching CA.
+        before = ca_path.stat()
+        tunnel_tls_setup.install_public_ca(ca_path, data)
+        assert ca_path.stat().st_ino == before.st_ino
+        assert ca_path.stat().st_mtime_ns == before.st_mtime_ns
+    finally:
+        os.umask(previous_umask)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX file modes")
+@pytest.mark.parametrize("symlink", [False, True])
+def test_foreign_ca_is_not_exposed_or_overwritten(ca_path, tmp_path, monkeypatch, symlink):
+    ca_path.parent.mkdir(mode=0o700, parents=True)
+    ca_path.parent.parent.chmod(0o700)
+    if symlink:
+        target = tmp_path / "operator.pem"
+        target.write_bytes(b"foreign")
+        target.chmod(0o600)
+        ca_path.symlink_to(target)
+    else:
+        ca_path.write_bytes(b"foreign")
+        ca_path.chmod(0o600)
+        # Match the ownership gate for a normal root-owned file, but not its data.
+        monkeypatch.setattr(tunnel_tls_setup, "owned_file", Path.read_bytes)
+        target = ca_path
+    with pytest.raises(RuntimeError, match="unowned configuration"):
+        tunnel_tls_setup.install_public_ca(ca_path, b"public CA")
+    assert ca_path.parent.stat().st_mode & 0o777 == 0o700
+    assert ca_path.parent.parent.stat().st_mode & 0o777 == 0o700
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.read_bytes() == b"foreign"
+
+
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("openssl"), reason="Linux OpenSSL")
 def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypatch):
     # The test runner is not root. Exercise file ownership checks separately;
