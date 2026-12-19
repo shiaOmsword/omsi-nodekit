@@ -20,18 +20,20 @@ from .tls_pki import VERSION, ListenerPKI, listener_config, listener_unit
 from .tunnel_auth import strict_authenticate
 from .tunnel_tls import require_tls_prerequisites
 
+CA_DIRECTORY = Path("/etc/nodekit/tls")
+
 
 def reject():
     return RuntimeError(message_text(MessageKey.TLS_SETUP_OWNERSHIP))
 
 
-def safe_directory(path, mode=0o700):
+def safe_directory(path):
     # Reject symlinks and writable-by-other-users ancestors before writing as root.
     if path == path.parent:
         return
-    safe_directory(path.parent, mode=mode)
+    safe_directory(path.parent)
     if not path.exists() and not path.is_symlink():
-        path.mkdir(mode=mode)
+        path.mkdir(mode=0o700)
     info = path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
         raise reject()
@@ -69,6 +71,31 @@ def public_certificate(pem):
     except ValueError as exc:
         raise RuntimeError(message_text(MessageKey.TLS_SETUP_CERTIFICATE)) from exc
     return pem.encode("ascii")
+
+
+def install_public_ca(path, data):
+    if path.parent != CA_DIRECTORY or not re.fullmatch(
+        r"[a-z][a-z0-9-]{0,39}-[0-9]{1,5}\.pem", path.name
+    ):
+        raise reject()
+    safe_directory(CA_DIRECTORY)
+    if path.exists() or path.is_symlink():
+        if owned_file(path) != data:
+            raise reject()
+    else:
+        write_new(path, data, 0o644)
+
+    # The agent's umask is 077. Explicitly grant traversal only on the two
+    # CA directories, and read access only to the verified public certificate.
+    # Never change unrelated ancestors, private files or write permissions.
+    for target, bits in (
+        (path, 0o444),
+        (CA_DIRECTORY.parent, 0o111),
+        (CA_DIRECTORY, 0o111),
+    ):
+        mode = stat.S_IMODE(target.lstat().st_mode)
+        if mode & bits != bits:
+            target.chmod(mode | bits)
 
 
 def install_missing(context, packages):
@@ -313,18 +340,7 @@ def prepare_ingress(context):
     if certificate is not None:
         data = public_certificate(certificate)
         path = Path(tls["ca_file"])
-        if path.parent != Path("/etc/nodekit/tls") or not re.fullmatch(
-            r"[a-z][a-z0-9-]{0,39}-[0-9]{1,5}\.pem", path.name
-        ):
-            raise reject()
-        safe_directory(path.parent, mode=0o755)
-        # Existing /etc/nodekit may have been created earlier with private mode.
-        # New public CA directories must be readable by the SSH service account.
-        if path.exists() or path.is_symlink():
-            if owned_file(path) != data:
-                raise reject()
-        else:
-            write_new(path, data, 0o644)
+        install_public_ca(path, data)
         install_missing(context, [("openssl", "openssl")])
     require_tls_prerequisites(context, target)
     strict_authenticate(context, target)
