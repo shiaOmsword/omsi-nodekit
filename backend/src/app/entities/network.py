@@ -289,6 +289,11 @@ class TunnelTLSRequest(StrictModel):
         return self
 
 
+class TLSRenewRequest(StrictModel):
+    port: Port
+    expected_ca_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class TunnelControlRequest(TunnelRestartRequest):
     operation: Literal["enable", "disable"]
 

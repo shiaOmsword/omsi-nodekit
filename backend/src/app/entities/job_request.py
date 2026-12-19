@@ -13,6 +13,7 @@ from .network import (
     SubscriptionMaintenance,
     SystemRestoreRequest,
     TCPTuningRequest,
+    TLSRenewRequest,
     TrafficRequest,
     TunnelControlRequest,
     TunnelRequest,
@@ -42,6 +43,7 @@ class JobRequest(StrictModel):
     tunnel: TunnelRequest | None = None
     tunnel_restart: TunnelRestartRequest | None = None
     tunnel_tls: TunnelTLSRequest | None = None
+    tls_renew: TLSRenewRequest | None = None
     tunnel_route: TunnelRouteRequest | None = None
     xhttp: XHTTPChange | None = None
     client_import: BackupClientImport | None = None
@@ -72,6 +74,8 @@ class JobRequest(StrictModel):
             raise ValueError(message_text(MessageKey.NETWORK_BENCHMARK_INVALID))
         if (self.action == JobAction.TRAFFIC) != (self.traffic is not None):
             raise ValueError(message_text(MessageKey.INBOUND_REQUEST_INVALID))
+        if (self.action == JobAction.TLS_RENEW) != (self.tls_renew is not None):
+            raise ValueError(message_text(MessageKey.TLS_RENEW_INVALID))
         if (self.action == JobAction.TUNNEL_TLS) != (self.tunnel_tls is not None):
             raise ValueError(message_text(MessageKey.TLS_SETUP_INVALID))
         if (self.action == JobAction.TUNNEL_RESTART) != (self.tunnel_restart is not None):

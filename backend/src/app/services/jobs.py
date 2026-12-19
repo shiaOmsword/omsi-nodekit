@@ -134,6 +134,7 @@ class JobService:
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
             JobAction.TUNNEL_TLS,
+            JobAction.TLS_RENEW,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -146,6 +147,7 @@ class JobService:
                     action
                     not in {
                         JobAction.TCP_TUNING,
+                        JobAction.TLS_RENEW,
                         JobAction.SYSTEM_RESTORE,
                         JobAction.NETWORK_BENCHMARK,
                     }

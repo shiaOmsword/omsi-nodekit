@@ -71,6 +71,7 @@ class NodeService:
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
             JobAction.TUNNEL_TLS,
+            JobAction.TLS_RENEW,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -115,6 +116,7 @@ class NodeService:
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
             JobAction.TUNNEL_TLS,
+            JobAction.TLS_RENEW,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -129,6 +131,7 @@ class NodeService:
         node = self.factory.from_yaml(stored.yaml)
         if node.panel.installation != "managed" and request.action not in {
             JobAction.TCP_TUNING,
+            JobAction.TLS_RENEW,
             JobAction.SYSTEM_RESTORE,
             JobAction.NETWORK_BENCHMARK,
         }:
@@ -152,6 +155,8 @@ class NodeService:
             if request.tunnel.name not in available or not set(request.tunnel.members) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         plan = self.renderer.plan(node, request.action)
+        if request.action == JobAction.TLS_RENEW:
+            plan["steps"].append(message_text(MessageKey.TLS_RENEW_SELECTION, port=request.tls_renew.port))
         if request.action == JobAction.TUNNEL_TLS:
             exit_node, target, tls = resolve_tls(self.nodes, self.factory, node, request.tunnel_tls)
             plan["steps"].append(

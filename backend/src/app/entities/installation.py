@@ -199,6 +199,19 @@ class TCPTuningFinding(Entity):
     fingerprint: str
 
 
+class TLSListenerFinding(Entity):
+    port: int = Field(ge=1, le=65535)
+    mode: Literal["managed", "legacy", "invalid"]
+    server_name: str | None = None
+    not_after: str | None = None
+    ca_not_after: str | None = None
+    ca_sha256: str | None = None
+    timer_active: bool = False
+    last_state: Literal["ok", "renewed", "error", "unknown"] = "unknown"
+    last_attempt: str | None = None
+    error: str | None = None
+
+
 class InstallationReport(Entity):
     observed_at: str
     ssh_host: str | None = None
@@ -219,6 +232,7 @@ class InstallationReport(Entity):
     egress: dict | None = None
     traffic_checks: list[EndpointCheck] = Field(default_factory=list)
     tunnels: list[TunnelFinding] = Field(default_factory=list)
+    tls_listeners: list[TLSListenerFinding] = Field(default_factory=list)
     ssh_exits: list[dict] = Field(default_factory=list)
     tcp_tuning: TCPTuningFinding | None = None
     network_benchmark: dict | None = None

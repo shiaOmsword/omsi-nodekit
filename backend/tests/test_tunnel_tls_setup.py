@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agent import tunnel_tls_setup
+from app.agent import tls_pki, tunnel_tls_setup
 from app.agent.tunnel_tls_setup import TLSListener, public_certificate
 from app.config import Limits
 from app.entities import ExecutionEvent, NodeFactory, StoredNode
@@ -209,6 +209,9 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
         tunnel_tls_setup, "safe_directory", lambda p: p.mkdir(parents=True, exist_ok=True)
     )
     monkeypatch.setattr(TLSListener, "require_ssh", lambda self: None)
+    monkeypatch.setattr(tls_pki, "secure_directory", lambda _: None)
+    monkeypatch.setattr(tls_pki, "secure_file", lambda path, **_: path.read_bytes())
+    monkeypatch.setattr(tls_pki.ListenerPKI, "probe", lambda *_: None)
     monkeypatch.setattr(tunnel_tls_setup, "owned_file", Path.read_bytes)
     monkeypatch.setattr(tunnel_tls_setup, "install_missing", lambda *_: None)
     monkeypatch.setattr(
@@ -256,6 +259,7 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
         directory=lambda: base,
         policy={
             "unit_directory": str(units),
+            "lock_file": str(tmp_path / "lock"),
             "readiness_attempts": 2,
             "readiness_interval": 0.01,
         },
@@ -266,13 +270,16 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
     host = SimpleNamespace(port_open=lambda port: port == 22 or active, require_free=lambda _: None)
     listener = TLSListener(context, host)
     certificate = listener.apply()
-    assert public_certificate(certificate) == listener.cert.read_bytes()
+    assert public_certificate(certificate) == listener.pki.ca.read_bytes()
+    assert listener.pki.ca.read_bytes() != listener.cert.read_bytes()
+    assert (units / listener.pki.timer).is_file()
+    assert "Persistent=true" in (units / listener.pki.timer).read_text()
     subprocess.run(
         [
             "openssl",
             "verify",
             "-CAfile",
-            str(listener.cert),
+            str(listener.pki.ca),
             "-verify_hostname",
             "exit.example.test",
             str(listener.cert),
@@ -287,6 +294,6 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
     assert listener.apply() == certificate
     assert not any("enable" in args for args in calls[count:])
     listener.config.write_text("foreign")
-    with pytest.raises(RuntimeError, match="unowned"):
+    with pytest.raises(RuntimeError, match="ownership"):
         listener.apply()
     assert listener.config.read_text() == "foreign"

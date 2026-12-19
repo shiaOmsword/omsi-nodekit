@@ -25,6 +25,7 @@ from .subscription_maintenance import SubscriptionMaintenanceAgent
 from .subscriptions import SubscriptionDiagnostics
 from .system_backup import SystemRestorer, create_bundle
 from .tcp_tuning import TCPConfigurator
+from .tls_renewal import renew_listener
 from .traffic_probe import TrafficProbe
 from .tunnel_control import TunnelController
 from .tunnel_manager import TunnelManager
@@ -144,6 +145,14 @@ class RemoteAgent:
                 finally:
                     inspector = InstallationInspector(context)
                     inspector.inspect()
+            elif action == "tls_renew":
+                try:
+                    renew_listener(context)
+                finally:
+                    try:
+                        inspector.inspect()
+                    except Exception:
+                        context.emit(message_text(MessageKey.TLS_SETUP_INVENTORY), "warning")
             elif action == "tunnel_tls_listener":
                 listener = TLSListener(context, self.host)
                 certificate = listener.apply()

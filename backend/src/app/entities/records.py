@@ -30,6 +30,7 @@ class JobAction(StrEnum):
     TUNNEL = "tunnel"
     TUNNEL_RESTART = "tunnel_restart"
     TUNNEL_TLS = "tunnel_tls"
+    TLS_RENEW = "tls_renew"
     TUNNEL_ROUTE = "tunnel_route"
     XHTTP = "xhttp"
     WIREGUARD = "wireguard"

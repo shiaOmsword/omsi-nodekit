@@ -16,6 +16,7 @@ from framework.messages import MessageKey
 from framework.messages import text as message_text
 
 from .firewall import FirewallTransaction, permitted, rule_spec
+from .tls_pki import VERSION, ListenerPKI, listener_config, listener_unit
 from .tunnel_auth import strict_authenticate
 from .tunnel_tls import require_tls_prerequisites
 
@@ -116,21 +117,13 @@ class TLSListener:
         self.config = self.base / "stunnel.conf"
         self.cert, self.key = self.base / "cert.pem", self.base / "key.pem"
         self.marker = self.base / "listener.json"
+        self.pki = ListenerPKI(self.base, self.path.parent, context.policy["lock_file"])
 
     def config_bytes(self):
-        return (
-            f"foreground = yes\npid =\nsslVersionMin = TLSv1.2\n"
-            f"[ssh-tls]\naccept = 0.0.0.0:{self.port}\n"
-            f"connect = 127.0.0.1:{self.ssh_port}\ncert = {self.cert}\nkey = {self.key}\n"
-        ).encode()
+        return listener_config(self.base, self.port, self.ssh_port)
 
     def unit_bytes(self):
-        return (
-            "[Unit]\nDescription=Nodekit SSH TLS listener\nAfter=network.target\n"
-            f"[Service]\nType=simple\nExecStart=/usr/bin/stunnel4 {self.config}\n"
-            "Restart=on-failure\nRestartSec=3\nNoNewPrivileges=yes\nPrivateTmp=yes\n"
-            "[Install]\nWantedBy=multi-user.target\n"
-        ).encode()
+        return listener_unit(self.base)
 
     def identity(self):
         return {
@@ -190,8 +183,15 @@ class TLSListener:
         safe_directory(self.path.parent)
         if self.base.exists() or self.base.is_symlink():
             safe_directory(self.base)
+            saved = json.loads(owned_file(self.marker))
+            managed = saved.get("version") == VERSION
+            if managed:
+                self.pki.validate()
+                expected = self.pki.identity(self.ssh_port, self.server_name, self.source)
+            else:
+                expected = self.identity()
             if (
-                json.loads(owned_file(self.marker)) != self.identity()
+                saved != expected
                 or owned_file(self.config) != self.config_bytes()
                 or owned_file(self.path) != self.unit_bytes()
             ):
@@ -212,7 +212,9 @@ class TLSListener:
             except Exception:
                 firewall.rollback()
                 raise
-            return public_certificate(owned_file(self.cert).decode()).decode()
+            return public_certificate(
+                owned_file(self.pki.ca if managed else self.cert).decode()
+            ).decode()
 
         if (
             self.path.exists()
@@ -222,41 +224,34 @@ class TLSListener:
         ):
             raise reject()
         self.host.require_free(self.port)
+        for unit in (self.pki.worker, self.pki.timer):
+            path = self.path.parent / unit
+            if (
+                path.exists()
+                or path.is_symlink()
+                or context.command(["systemctl", "show", "-p", "FragmentPath", "--value", unit])
+                or context.command(["systemctl", "show", "-p", "DropInPaths", "--value", unit])
+            ):
+                raise reject()
         install_missing(context, [("openssl", "openssl"), ("stunnel4", "stunnel4")])
         # apt may start a packaged service, so prove the port is still free.
         self.host.require_free(self.port)
         self.base.mkdir(mode=0o700)
         created_unit = False
+        renewal_units = []
+        timer_started = False
         firewall = None
         try:
-            context.command(
-                [
-                    "openssl",
-                    "req",
-                    "-x509",
-                    "-newkey",
-                    "rsa:3072",
-                    "-nodes",
-                    "-days",
-                    "365",
-                    "-subj",
-                    f"/CN={self.server_name}",
-                    "-addext",
-                    f"subjectAltName=DNS:{self.server_name}",
-                    "-addext",
-                    "basicConstraints=critical,CA:FALSE",
-                    "-addext",
-                    "keyUsage=critical,digitalSignature,keyEncipherment",
-                    "-addext",
-                    "extendedKeyUsage=serverAuth",
-                    "-keyout",
-                    str(self.key),
-                    "-out",
-                    str(self.cert),
-                ]
-            )
-            certificate = public_certificate(owned_file(self.cert).decode()).decode()
-            self.key.chmod(0o600)
+            self.pki.initialize(self.server_name)
+            certificate = public_certificate(owned_file(self.pki.ca).decode()).decode()
+            write_new(self.pki.script, Path(__file__).with_name("tls_pki.py").read_bytes())
+            for unit, content in (
+                (self.pki.worker, self.pki.worker_unit()),
+                (self.pki.timer, self.pki.timer_unit()),
+            ):
+                path = self.path.parent / unit
+                write_new(path, content, 0o644)
+                renewal_units.append((path, content))
             write_new(self.config, self.config_bytes())
             firewall = self.firewall()
             firewall.ensure([rule_spec(self.port, source=self.source, scope="ssh-tls")])
@@ -270,16 +265,30 @@ class TLSListener:
                 time.sleep(context.policy["readiness_interval"])
             else:
                 raise RuntimeError(message_text(MessageKey.TLS_SETUP_RETRY))
+            self.pki.probe(self.server_name)
+            write_new(
+                self.marker,
+                json.dumps(self.pki.identity(self.ssh_port, self.server_name, self.source)).encode(),
+            )
+            timer_started = True
+            context.command(["systemctl", "enable", "--now", self.pki.timer])
+            self.pki.record("renewed")
             firewall.commit()
-            write_new(self.marker, json.dumps(self.identity()).encode())
             return certificate
         except Exception:
             try:
+                for path, content in reversed(renewal_units):
+                    if owned_file(path) != content:
+                        raise reject()
+                    if path.name == self.pki.timer and timer_started:
+                        context.command(["systemctl", "disable", "--now", self.pki.timer])
+                    path.unlink()
                 if created_unit:
                     if owned_file(self.path) != self.unit_bytes():
                         raise reject()
                     context.command(["systemctl", "disable", "--now", self.unit])
                     self.path.unlink()
+                if created_unit or renewal_units:
                     context.command(["systemctl", "daemon-reload"])
                 if firewall:
                     firewall.rollback()

@@ -14,6 +14,7 @@ from .panels import PanelInspector
 from .preflight import PrerequisiteInspector
 from .ssh_routes import exit_inventory
 from .tcp_tuning import TCPConfigurator
+from .tls_renewal import inspect_tls_listeners
 from .tunnel_history import inspect_tunnel_history
 from .xray_template import saved_routing_inventory
 
@@ -59,6 +60,7 @@ class InstallationInspector:
         # Read-only systemd health; never claim that an active SSH process proves
         # VLESS authentication or actual egress return traffic.
         if capabilities.get("systemctl"):
+            self.report["tls_listeners"] = inspect_tls_listeners(self.context)
             self.report["tunnels"] = [
                 {
                     "name": t["name"],

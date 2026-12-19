@@ -187,6 +187,8 @@ WantedBy=multi-user.target
             steps.append(message_text(MessageKey.TUNNEL_ROUTE_PLAN))
         elif action == "tunnel_tls":
             steps.append(message_text(MessageKey.TLS_SETUP_PLAN))
+        elif action == "tls_renew":
+            steps.append(message_text(MessageKey.TLS_RENEW_PLAN))
         elif action == "tunnel_restart":
             steps.append(message_text(MessageKey.TUNNEL_RESTART_PLAN))
         elif action == "tunnel":
@@ -243,6 +245,7 @@ WantedBy=multi-user.target
             "tunnel",
             "tunnel_restart",
             "tunnel_tls",
+            "tls_renew",
             "tunnel_route",
             "tunnel_setup",
             "tunnel_control",
