@@ -20,7 +20,6 @@ from .tls_pki import VERSION, ListenerPKI, listener_config, listener_unit
 from .tunnel_auth import strict_authenticate
 from .tunnel_tls import require_tls_prerequisites
 
-
 CA_DIRECTORY = Path("/etc/nodekit/tls")
 
 
