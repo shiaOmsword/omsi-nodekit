@@ -71,9 +71,17 @@ class TunnelRestarter:
             new = {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **current}
             ssh = self.context.payload["runtime"]["tunnel_ssh"]
             policy = self.context.policy
+            owned_content = render_tunnel_unit(saved["id"], old, policy, ssh)
+            # Accept exactly the previous Nodekit TLS unit, even without a YAML edit.
+            # All other differences (including operator changes) remain forbidden.
+            legacy_tls = bool(old["tls"]) and old_content == owned_content.replace(
+                "ProxyCommand=openssl s_client -quiet -no_ign_eof -nocommands ",
+                "ProxyCommand=openssl s_client -quiet -no_ign_eof ",
+                1,
+            )
             if (
-                old == new
-                or render_tunnel_unit(saved["id"], old, policy, ssh) != old_content
+                (old == new and not legacy_tls)
+                or (owned_content != old_content and not legacy_tls)
                 or render_tunnel_unit(saved["id"], new, policy, ssh) != forward.content
             ):
                 raise rejected()

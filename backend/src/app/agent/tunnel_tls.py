@@ -17,6 +17,8 @@ def tls_proxy_command(tunnel):
             "s_client",
             "-quiet",
             "-no_ign_eof",
+            # SSH is a binary stream, never interpret its bytes as s_client commands.
+            "-nocommands",
             "-connect",
             f"{tunnel['host']}:{tls['port']}",
             "-servername",

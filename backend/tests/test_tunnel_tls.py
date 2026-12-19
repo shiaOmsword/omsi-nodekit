@@ -11,7 +11,7 @@ import pytest
 
 from app.agent.configure import same_tunnels
 from app.agent.tunnel_errors import TunnelPreflightError
-from app.agent.tunnel_tls import require_tls_prerequisites
+from app.agent.tunnel_tls import require_tls_prerequisites, tls_proxy_command
 from app.agent.tunnel_unit import destination, render_tunnel_unit, ssh_arguments
 from app.entities import Tunnel
 
@@ -52,6 +52,7 @@ def test_tls_wraps_ssh_without_changing_forward_or_host_key(renderer):
         "s_client",
         "-quiet",
         "-no_ign_eof",
+        "-nocommands",
         "-connect",
         "203.0.113.20:4443",
         "-servername",
@@ -108,11 +109,7 @@ def test_tls_preflight_requires_client_and_ca_before_service_mutation(failure):
     assert all(call[:4] == ["runuser", "-u", "omsi", "--"] for call in calls)
 
 
-@pytest.mark.skipif(
-    sys.platform != "linux" or not shutil.which("openssl") or not shutil.which("ssh"),
-    reason="Requires native Linux OpenSSH and OpenSSL",
-)
-def test_real_ssh_client_sends_banner_over_verified_tls(tmp_path, renderer):
+def create_test_tls_server(tmp_path):
     certificate = tmp_path / "cert.pem"
     key = tmp_path / "key.pem"
     subprocess.run(
@@ -140,6 +137,15 @@ def test_real_ssh_client_sends_banner_over_verified_tls(tmp_path, renderer):
     )
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.load_cert_chain(certificate, key)
+    return certificate, server
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("openssl") or not shutil.which("ssh"),
+    reason="Requires native Linux OpenSSH and OpenSSL",
+)
+def test_real_ssh_client_sends_banner_over_verified_tls(tmp_path, renderer):
+    certificate, server = create_test_tls_server(tmp_path)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -171,3 +177,55 @@ def test_real_ssh_client_sends_banner_over_verified_tls(tmp_path, renderer):
                 command + [destination(tunnel)], capture_output=True, timeout=15
             )
             assert received.result(timeout=6).startswith(b"SSH-2.0-"), result.stderr
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("openssl"),
+    reason="Requires native Linux OpenSSL",
+)
+@pytest.mark.parametrize("initial", [b"Q", b"C", b"K"])
+def test_tls_proxy_preserves_binary_command_prefixes(tmp_path, initial):
+    certificate, server = create_test_tls_server(tmp_path)
+    payload = initial + b"\x00\xffSSH packet"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        tunnel = {
+            "host": "127.0.0.1",
+            "tls": {
+                "port": listener.getsockname()[1],
+                "server_name": "exit.example.test",
+                "ca_file": str(certificate),
+            },
+        }
+
+        def receive():
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(5)
+                with server.wrap_socket(connection, server_side=True) as secure:
+                    data = bytearray()
+                    while len(data) < len(payload):
+                        chunk = secure.recv(len(payload) - len(data))
+                        if not chunk:
+                            break
+                        data.extend(chunk)
+                    return bytes(data)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            received = pool.submit(receive)
+            with subprocess.Popen(
+                shlex.split(tls_proxy_command(tunnel)),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as process:
+                try:
+                    process.stdin.write(payload)
+                    process.stdin.flush()
+                    assert received.result(timeout=7) == payload
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                    process.communicate(timeout=5)

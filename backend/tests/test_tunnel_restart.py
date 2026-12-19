@@ -207,6 +207,31 @@ def set_changes(m, **changes):
     m.new = m.state.new = m.context.payload["files"][m.unit] = m.renderer.tunnel_unit(new, 0)
 
 
+@pytest.mark.parametrize("foreign_edit", [False, True])
+def test_restart_upgrades_exact_legacy_tls_unit(migration, foreign_edit):
+    m = migration
+    set_changes(m, tls={"port": 4444, "server_name": "exit.example.test", "ca_file": "/etc/ca.pem"})
+    manifest = json.loads(m.manifest.read_bytes())
+    manifest["node"]["tunnels"] = copy.deepcopy(m.context.node["tunnels"])
+    m.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    legacy = m.new.replace(" -nocommands ", " ", 1)
+    if foreign_edit:
+        legacy += "# operator edit\n"
+    m.path.write_text(legacy, encoding="utf-8")
+
+    if foreign_edit:
+        with pytest.raises(TunnelPreflightError):
+            m.restarter.apply()
+        assert m.path.read_text(encoding="utf-8") == legacy
+        assert not any(args[:2] == ["systemctl", "restart"] for args in m.state.calls)
+    else:
+        m.restarter.apply()
+        assert m.path.read_text(encoding="utf-8") == m.new
+        assert m.state.authenticated == m.context.node["tunnels"]
+        assert ["systemctl", "daemon-reload"] in m.state.calls
+        assert ["systemctl", "restart", m.unit] in m.state.calls
+
+
 @pytest.fixture
 def port_migration(migration, monkeypatch):
     m = migration
