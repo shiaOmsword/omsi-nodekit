@@ -153,9 +153,7 @@ class NodeService:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         plan = self.renderer.plan(node, request.action)
         if request.action == JobAction.TUNNEL_TLS:
-            exit_node, target, tls = resolve_tls(
-                self.nodes, self.factory, node, request.tunnel_tls
-            )
+            exit_node, target, tls = resolve_tls(self.nodes, self.factory, node, request.tunnel_tls)
             plan["steps"].append(
                 message_text(
                     MessageKey.TLS_SETUP_SELECTION,

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import stat
 import time
@@ -14,7 +15,7 @@ from pathlib import Path
 from framework.messages import MessageKey
 from framework.messages import text as message_text
 
-from .firewall import FirewallTransaction, rule_spec
+from .firewall import FirewallTransaction, permitted, rule_spec
 from .tunnel_auth import strict_authenticate
 from .tunnel_tls import require_tls_prerequisites
 
@@ -53,9 +54,13 @@ def write_new(path, data, mode=0o600):
 
 
 def public_certificate(pem):
-    if not isinstance(pem, str) or len(pem) > 16384 or not re.fullmatch(
-        r"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?",
-        pem,
+    if (
+        not isinstance(pem, str)
+        or len(pem) > 16384
+        or not re.fullmatch(
+            r"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?",
+            pem,
+        )
     ):
         raise RuntimeError(message_text(MessageKey.TLS_SETUP_CERTIFICATE))
     try:
@@ -94,6 +99,7 @@ class TLSListener:
             not all(type(p) is int and 1 <= p <= 65535 for p in (self.port, self.ssh_port))
             or self.port == self.ssh_port
             or not ipaddress.IPv4Address(self.source).is_global
+            or ipaddress.IPv4Address(self.source).is_multicast
             or "." not in self.server_name
             or not all(
                 re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
@@ -101,7 +107,10 @@ class TLSListener:
             )
         ):
             raise RuntimeError(message_text(MessageKey.TLS_SETUP_INVALID))
-        self.base = context.directory() / "ssh-tls" / str(self.port)
+        # Listener state is independent of panel deployment and its manifest.
+        self.base = (
+            context.directory().parent / ".ssh-tls-listeners" / context.node["id"] / str(self.port)
+        )
         self.unit = f"nodekit-ssh-tls-listener-{self.port}.service"
         self.path = Path(context.policy["unit_directory"]) / self.unit
         self.config = self.base / "stunnel.conf"
@@ -146,20 +155,37 @@ class TLSListener:
             and self.host.port_open(self.port)
         )
 
+    def require_ssh(self):
+        try:
+            with socket.create_connection(
+                ("127.0.0.1", self.ssh_port), timeout=self.context.policy["socket_timeout"]
+            ) as connection:
+                banner = b""
+                while len(banner) < 256 and b"\n" not in banner:
+                    part = connection.recv(256 - len(banner))
+                    if not part:
+                        break
+                    banner += part
+                if not banner.startswith((b"SSH-2.0-", b"SSH-1.99-")):
+                    raise ValueError()
+        except (OSError, ValueError) as exc:
+            raise RuntimeError(message_text(MessageKey.TLS_SETUP_SSH_TARGET)) from exc
+
     def firewall(self):
         for name in ("firewall-rules.json", "firewall-rules.json.tmp"):
             path = self.base / name
             if path.exists() or path.is_symlink():
                 owned_file(path)
         transaction = FirewallTransaction(self.context, self.base)
-        if transaction.finding["state"] in {"inactive", "unavailable"}:
+        if transaction.finding["state"] in {"inactive", "unavailable"} or permitted(
+            transaction.finding, rule_spec(self.port)
+        ):
             self.context.emit(message_text(MessageKey.TLS_SETUP_FIREWALL), "warning")
         return transaction
 
     def apply(self):
         context = self.context
-        if not self.host.port_open(self.ssh_port):
-            raise RuntimeError(message_text(MessageKey.TLS_SETUP_INVALID))
+        self.require_ssh()
         safe_directory(self.base.parent)
         safe_directory(self.path.parent)
         if self.base.exists() or self.base.is_symlink():
@@ -174,7 +200,8 @@ class TLSListener:
                 not self.ready()
                 or context.status(
                     ["openssl", "x509", "-in", str(self.cert), "-checkend", "604800", "-noout"]
-                ) != 0
+                )
+                != 0
             ):
                 raise RuntimeError(message_text(MessageKey.TLS_SETUP_RETRY))
             # Retry reuses exactly the same cert, listener and source rule.

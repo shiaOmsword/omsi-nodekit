@@ -277,6 +277,7 @@ class TunnelTLSRequest(StrictModel):
             if valid:
                 valid = (
                     self.source_ip.is_global
+                    and not self.source_ip.is_multicast
                     and "." in self.server_name
                     and all(
                         re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)

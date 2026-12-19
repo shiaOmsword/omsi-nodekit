@@ -13,7 +13,14 @@ from app.config import Limits
 from app.entities import ExecutionEvent, NodeFactory, StoredNode
 from app.entities.network import TunnelTLSRequest
 from app.services.tunnel_tls import TunnelTLSOperation, resolve_tls
-from framework.entities import ConflictError, EntityFactory, JsonCodec, ValidationError, YamlCodec
+from framework.entities import (
+    ConflictError,
+    EntityFactory,
+    InfrastructureError,
+    JsonCodec,
+    ValidationError,
+    YamlCodec,
+)
 
 
 @pytest.fixture
@@ -147,7 +154,7 @@ def test_new_listener_transfers_only_certificate_and_keeps_ssh_port(setup):
 def test_missing_certificate_prevents_source_mutation(setup):
     executor = Executor(certificate=None)
     original = setup.repo.get("ingress")
-    with pytest.raises(Exception, match="certificate"):
+    with pytest.raises(InfrastructureError, match="certificate"):
         run(setup, executor, port=4444, server_name="new.example.test", source_ip="8.8.8.8")
     assert len(executor.calls) == 1
     assert setup.repo.get("ingress") == original
@@ -198,7 +205,10 @@ def test_certificate_channel_rejects_private_keys():
 def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypatch):
     # The test runner is not root. Exercise file ownership checks separately;
     # all commands except generating/verifying the test cert are simulated.
-    monkeypatch.setattr(tunnel_tls_setup, "safe_directory", lambda p: p.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(
+        tunnel_tls_setup, "safe_directory", lambda p: p.mkdir(parents=True, exist_ok=True)
+    )
+    monkeypatch.setattr(TLSListener, "require_ssh", lambda self: None)
     monkeypatch.setattr(tunnel_tls_setup, "owned_file", Path.read_bytes)
     monkeypatch.setattr(tunnel_tls_setup, "install_missing", lambda *_: None)
     monkeypatch.setattr(
@@ -217,7 +227,11 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
         if args[0] == "openssl":
             subprocess.run(args, check=True, capture_output=True, timeout=20)
         elif args[1] == "show":
-            return {"FragmentPath": str(unit) if unit.exists() else "", "DropInPaths": "", "NeedDaemonReload": "no"}[args[3]]
+            return {
+                "FragmentPath": str(unit) if unit.exists() else "",
+                "DropInPaths": "",
+                "NeedDaemonReload": "no",
+            }[args[3]]
         elif args[1] == "enable":
             active = True
         return ""
@@ -228,11 +242,23 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
         return 0 if active else 1
 
     context = SimpleNamespace(
-        payload={"options": {"tls_listener": {
-            "port": 4443, "ssh_port": 22, "server_name": "exit.example.test", "source_ip": "8.8.8.8",
-        }}},
+        payload={
+            "options": {
+                "tls_listener": {
+                    "port": 4443,
+                    "ssh_port": 22,
+                    "server_name": "exit.example.test",
+                    "source_ip": "8.8.8.8",
+                }
+            }
+        },
+        node={"id": "exit"},
         directory=lambda: base,
-        policy={"unit_directory": str(units), "readiness_attempts": 2, "readiness_interval": 0.01},
+        policy={
+            "unit_directory": str(units),
+            "readiness_attempts": 2,
+            "readiness_interval": 0.01,
+        },
         command=command,
         status=status,
         emit=lambda *_: None,
@@ -241,6 +267,20 @@ def test_listener_reuses_owned_resource_and_rejects_collision(tmp_path, monkeypa
     listener = TLSListener(context, host)
     certificate = listener.apply()
     assert public_certificate(certificate) == listener.cert.read_bytes()
+    subprocess.run(
+        [
+            "openssl",
+            "verify",
+            "-CAfile",
+            str(listener.cert),
+            "-verify_hostname",
+            "exit.example.test",
+            str(listener.cert),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=20,
+    )
     assert os.stat(listener.key).st_mode & 0o077 == 0
     assert "connect = 127.0.0.1:22" in listener.config.read_text()
     count = len(calls)

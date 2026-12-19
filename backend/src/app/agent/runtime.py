@@ -149,11 +149,19 @@ class RemoteAgent:
                 certificate = listener.apply()
                 context.emit(message_text(MessageKey.TLS_SETUP_LISTENER_READY, port=listener.port))
                 print(json.dumps({"certificate": certificate}), flush=True)
-            elif action in {"tunnel_restart", "tunnel_tls_apply"}:
+            elif action == "tunnel_tls_apply":
+                inspector.inspect()
+                prepare_ingress(context)
+                TunnelRestarter(context, self.host, self.database, inspector).apply()
+                try:
+                    InstallationInspector(context).inspect()
+                except Exception:
+                    # Migration was committed. Do not lose the saved TLS settings
+                    # just because the independent follow-up inventory failed.
+                    context.emit(message_text(MessageKey.TLS_SETUP_INVENTORY), "warning")
+            elif action == "tunnel_restart":
                 inspector.inspect()
                 try:
-                    if action == "tunnel_tls_apply":
-                        prepare_ingress(context)
                     TunnelRestarter(context, self.host, self.database, inspector).apply()
                 finally:
                     inspector = InstallationInspector(context)
