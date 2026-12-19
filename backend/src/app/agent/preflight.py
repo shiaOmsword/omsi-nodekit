@@ -52,6 +52,8 @@ class PrerequisiteInspector:
                     needed.update({"systemctl", "caddy"})
                 if self.context.node.get("tunnels"):
                     needed.update({"systemctl", "ssh"})
+                    if any(t.get("tls") for t in self.context.node["tunnels"]):
+                        needed.add("openssl")
                 required = sorted(needed)
                 missing = [name for name in required if not capabilities.get(name)]
                 profiles.append(

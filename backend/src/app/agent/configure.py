@@ -23,7 +23,8 @@ def same_tunnels(desired, installed):
         if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
             raise ValueError()
         result = {
-            item["name"]: {"host_key_policy": D.tunnel_host_key_policy, **item} for item in items
+            item["name"]: {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **item}
+            for item in items
         }
         if len(result) != len(items):
             raise ValueError()

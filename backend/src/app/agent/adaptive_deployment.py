@@ -19,6 +19,7 @@ from .node_network import NodeNetwork
 from .panel_access import panel_bind
 from .panel_api import InboundProvisioner, PanelAPI
 from .subscriptions import preflight_caddy_network, verify_caddy_upstream, verify_panel_upstream
+from .tunnel_tls import require_tls_prerequisites
 
 
 class AdaptiveDeployment:
@@ -107,6 +108,7 @@ class AdaptiveDeployment:
             for port in (80, node["caddy"]["https_port"]):
                 self.host.require_endpoint(port, "0.0.0.0")
         for tunnel in node["tunnels"]:
+            require_tls_prerequisites(context, tunnel)
             self.host.require_endpoint(tunnel["local_port"], "127.0.0.1")
             for key in ("identity_file", "known_hosts_file"):
                 context.command(["runuser", "-u", tunnel["user"], "--", "test", "-r", tunnel[key]])
