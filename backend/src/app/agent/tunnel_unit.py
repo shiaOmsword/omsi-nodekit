@@ -1,6 +1,10 @@
 """Canonical unit rendering, shared by controller and stdlib-only agent."""
 
+import shlex
+
 from app.defaults import NODE_DEFAULTS as D
+
+from .tunnel_tls import tls_proxy_command
 
 
 def ssh_arguments(tunnel, policy, ssh, *, strict=False, control_master=False):
@@ -9,7 +13,7 @@ def ssh_arguments(tunnel, policy, ssh, *, strict=False, control_master=False):
         if not strict and tunnel.get("host_key_policy", D.tunnel_host_key_policy) == "accept-new"
         else "yes"
     )
-    return [
+    args = [
         policy["remote_ssh_binary"],
         "-F",
         "none",
@@ -40,6 +44,9 @@ def ssh_arguments(tunnel, policy, ssh, *, strict=False, control_master=False):
         "-o",
         "Compression=no",
     ]
+    if tunnel.get("tls"):
+        args += ["-o", f"ProxyCommand={tls_proxy_command(tunnel)}"]
+    return args
 
 
 def destination(tunnel):
@@ -47,7 +54,7 @@ def destination(tunnel):
 
 
 def render_tunnel_unit(node_id, tunnel, policy, ssh):
-    command = " ".join(
+    command = shlex.join(
         [
             *ssh_arguments(tunnel, policy, ssh),
             "-L",

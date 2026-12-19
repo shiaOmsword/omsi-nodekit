@@ -52,6 +52,8 @@ class MessageKey(StrEnum):
     TUNNEL_SOURCE_UNSUPPORTED = "tunnel_source_unsupported"
     TUNNEL_ROUTE_OWNERSHIP = "tunnel_route_ownership"
     TUNNEL_UNIT_CHANGED = "tunnel_unit_changed"
+    TUNNEL_TLS_OPENSSL_REQUIRED = "tunnel_tls_openssl_required"
+    TUNNEL_TLS_CA_UNREADABLE = "tunnel_tls_ca_unreadable"
     TUNNEL_KEY_UNREADABLE = "tunnel_key_unreadable"
     TUNNEL_KNOWN_HOSTS_UNWRITABLE = "tunnel_known_hosts_unwritable"
     TUNNEL_SYSTEMD_FAILED = "tunnel_systemd_failed"

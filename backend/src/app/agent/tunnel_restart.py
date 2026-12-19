@@ -67,8 +67,8 @@ class TunnelRestarter:
                 raise rejected()
             previous = matches[0]
             current = forward.tunnel
-            old = {"host_key_policy": D.tunnel_host_key_policy, **previous}
-            new = {"host_key_policy": D.tunnel_host_key_policy, **current}
+            old = {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **previous}
+            new = {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **current}
             ssh = self.context.payload["runtime"]["tunnel_ssh"]
             policy = self.context.policy
             if (

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { parse } from 'yaml';
-import type { InstallationReport, JobOptions, NodeRecord } from '../../types';
+import type { InstallationReport, JobOptions, NodeRecord, TunnelConfig } from '../../types';
+import { tunnelEndpoint } from '../../app/format';
 import { FormDialog } from '../../framework/components';
 import type { FormField, FormValues } from '../../framework/components';
 
@@ -10,7 +11,7 @@ export interface TunnelModalProps {
 }
 
 export function TunnelModal({ record, report, busy, error, onClose, onPreview, pool = false }: TunnelModalProps & { pool?: boolean }) {
-  const tunnels: { name: string; host: string; ssh_port?: number; local_port?: number; target_port?: number }[] = parse(record.yaml)?.tunnels || [];
+  const tunnels: TunnelConfig[] = parse(record.yaml)?.tunnels || [];
   const routing = report.routing;
   const outbounds = (routing?.outbounds || []).filter(o => o.protocol === 'vless');
   const [values, setValues] = useState<FormValues>({
@@ -20,9 +21,9 @@ export function TunnelModal({ record, report, busy, error, onClose, onPreview, p
   });
   const [validation, setValidation] = useState('');
   const fields: FormField[] = [
-    ...(pool ? tunnels.map(t => ({ name: 'member-' + t.name, label: `${t.name} · ${t.host}:${t.ssh_port ?? report.tunnels?.find(live => live.name === t.name)?.ssh_port ?? '?'} · 127.0.0.1:${t.local_port ?? report.tunnels?.find(live => live.name === t.name)?.local_port ?? '?'} → 127.0.0.1:${t.target_port ?? report.tunnels?.find(live => live.name === t.name)?.target_port ?? '?'}`, type: 'checkbox' as const })) : [
+    ...(pool ? tunnels.map(t => ({ name: 'member-' + t.name, label: `${t.name} · ${tunnelEndpoint(t, report.tunnels?.find(live => live.name === t.name)?.ssh_port)} · 127.0.0.1:${t.local_port ?? report.tunnels?.find(live => live.name === t.name)?.local_port ?? '?'} → 127.0.0.1:${t.target_port ?? report.tunnels?.find(live => live.name === t.name)?.target_port ?? '?'}`, type: 'checkbox' as const })) : [
       { name: 'name', label: 'SSH-туннель из YAML', type: 'select' as const, required: true,
-        options: tunnels.map(t => ({ value: t.name, label: `${t.name} · ${t.host}:${t.ssh_port ?? report.tunnels?.find(live => live.name === t.name)?.ssh_port ?? '?'} · 127.0.0.1:${t.local_port ?? report.tunnels?.find(live => live.name === t.name)?.local_port ?? '?'} → 127.0.0.1:${t.target_port ?? report.tunnels?.find(live => live.name === t.name)?.target_port ?? '?'}` })) },
+        options: tunnels.map(t => ({ value: t.name, label: `${t.name} · ${tunnelEndpoint(t, report.tunnels?.find(live => live.name === t.name)?.ssh_port)} · 127.0.0.1:${t.local_port ?? report.tunnels?.find(live => live.name === t.name)?.local_port ?? '?'} → 127.0.0.1:${t.target_port ?? report.tunnels?.find(live => live.name === t.name)?.target_port ?? '?'}` })) },
     ]),
     { name: 'outbound_tag', label: 'Образец VLESS / RAW / REALITY для новых выходов', type: 'select', required: true,
       options: outbounds.map(o => ({ value: o.tag, label: o.tag })),
@@ -48,6 +49,6 @@ export function TunnelModal({ record, report, busy, error, onClose, onPreview, p
     {!routing?.readable && <p className="report-warning">Обнови обнаружение: нужен сохранённый шаблон Xray управляемой панели.</p>}
     <p className="feature-hint">Сначала подготавливаются SSH-службы и копии VLESS outbound с локальными адресами. Существующие маршруты сохраняются. {pool ? 'Создаётся балансировщик из выбранных выходов; совпадающие ресурсы используются повторно.' : 'Затем можно создать балансировщик и выбрать inbound в настройке маршрута.'}</p>
     {pool && <p className="report-warning">Fallback direct разрешает выход через эту VPS (например, Москву), если все туннели недоступны. Для блокировки выбери blackhole.</p>}
-    <p className="feature-hint">Ключ без пароля и known_hosts должны находиться на VPS по путям из YAML. Проверяется HTTPS через каждый выход; участок телефон → Москва, WG и клиентский UDP проверяются отдельно.</p>
+    <p className="feature-hint">Ключ без пароля и known_hosts должны находиться на VPS по путям из YAML. Для SSH-TLS также нужны OpenSSL, CA-файл и готовый TLS-сервер. Проверяется HTTPS через каждый выход; участок телефон → Москва, WG и клиентский UDP проверяются отдельно.</p>
   </FormDialog>;
 }
