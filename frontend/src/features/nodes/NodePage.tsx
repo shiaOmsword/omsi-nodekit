@@ -528,7 +528,7 @@ export function NodePage({
           onDelete={(item) => onInbound(item, true)} onTest={onTraffic} onClient={onClient} onPublish={onPublishXHTTP} onRestoreClients={onRestoreClients} />) :
           <EmptyState title="Нужен актуальный отчёт выбранной панели" description="Запусти обнаружение и выбери установку 3x-ui." />}</div></section>}
       {route.tab === 'overview' && <PanelAccessReport record={node} report={report} locked={locked} onSettings={onPanelAccess} />}
-      {route.tab === 'tunnels' && <TLSListenerPanel items={report?.tls_listeners} busy={locked}
+      {route.tab === 'tunnels' && (!sshTunnels.length || !!report?.tls_listeners?.length) && <TLSListenerPanel items={report?.tls_listeners} busy={locked}
         onRefresh={() => onPlan('check')} onRenew={onTLSRenew} />}
       {route.tab === 'tunnels' && <section className="card">
         <div className="section-heading">

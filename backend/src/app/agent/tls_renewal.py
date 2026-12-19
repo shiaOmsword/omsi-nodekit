@@ -5,7 +5,14 @@ import json
 from framework.messages import MessageKey
 from framework.messages import text as message_text
 
-from .tls_pki import VERSION, ListenerPKI, RenewalError, certificate_expiry, secure_directory, secure_file
+from .tls_pki import (
+    VERSION,
+    ListenerPKI,
+    RenewalError,
+    certificate_expiry,
+    secure_directory,
+    secure_file,
+)
 
 
 def listener_root(context):
@@ -41,7 +48,7 @@ def inspect_tls_listeners(context):
         try:
             secure_directory(path)
             marker = json.loads(secure_file(pki.marker))
-            if not isinstance(marker.get("server_name"), str):
+            if not isinstance(marker, dict) or not isinstance(marker.get("server_name"), str):
                 raise ValueError()
             item["server_name"] = marker["server_name"][:253]
             secure_file(pki.cert)
@@ -54,8 +61,10 @@ def inspect_tls_listeners(context):
                     mode="managed",
                     ca_sha256=marker["ca_sha256"],
                     ca_not_after=certificate_expiry(pki.ca),
-                    timer_active=context.status(["systemctl", "is-active", "--quiet", pki.timer]) == 0
-                    and context.status(["systemctl", "is-enabled", "--quiet", pki.timer]) == 0,
+                    timer_active=(
+                        context.status(["systemctl", "is-active", "--quiet", pki.timer]) == 0
+                        and context.status(["systemctl", "is-enabled", "--quiet", pki.timer]) == 0
+                    ),
                 )
                 if pki.status_path.exists():
                     status = json.loads(secure_file(pki.status_path))
@@ -82,4 +91,9 @@ def renew_listener(context):
         raise RuntimeError(message_text(MessageKey.TLS_RENEW_INVALID))
     pki = manager(context, port)
     pki.refresh(force=True, expected_ca=request["expected_ca_sha256"])
-    context.emit(message_text(MessageKey.TLS_RENEW_DONE, port=port, expires=certificate_expiry(pki.cert)))
+    # A successful manual run can repair a previous failed timer invocation.
+    if context.status(["systemctl", "is-failed", "--quiet", pki.worker]) == 0:
+        context.status(["systemctl", "reset-failed", pki.worker])
+    context.emit(
+        message_text(MessageKey.TLS_RENEW_DONE, port=port, expires=certificate_expiry(pki.cert))
+    )

@@ -95,9 +95,14 @@ def command(args, error=CRYPTO):
 
 
 def valid_name(value):
-    return isinstance(value, str) and "." in value and len(value) <= 253 and all(
-        re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
-        for label in value.split(".")
+    return (
+        isinstance(value, str)
+        and "." in value
+        and len(value) <= 253
+        and all(
+            re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+            for label in value.split(".")
+        )
     )
 
 
@@ -109,7 +114,9 @@ def certificate_expiry(path):
 
 
 def remaining(path, seconds):
-    return run(["openssl", "x509", "-in", path, "-checkend", str(seconds), "-noout"]).returncode == 0
+    return (
+        run(["openssl", "x509", "-in", path, "-checkend", str(seconds), "-noout"]).returncode == 0
+    )
 
 
 def listener_config(base, port, ssh_port):
@@ -173,17 +180,37 @@ class ListenerPKI:
                 f"subjectAltName=DNS:{name}\n",
                 encoding="ascii",
             )
-            command(["openssl", "req", "-new", "-key", self.key, "-subj", "/CN=Nodekit SSH TLS", "-out", csr])
-            command([
-                "openssl", "x509", "-req", "-in", csr, "-CA", self.ca,
-                "-CAkey", self.ca_key, "-set_serial", "0x" + secrets.token_hex(16),
-                "-days", str(LEAF_DAYS), "-sha256", "-extfile", extensions,
-                "-out", destination,
-            ])
+            command(
+                ["openssl", "req", "-new", "-key", self.key, "-subj", "/CN=Nodekit SSH TLS", "-out", csr]
+            )
+            command(
+                [
+                    "openssl",
+                    "x509",
+                    "-req",
+                    "-in",
+                    csr,
+                    "-CA",
+                    self.ca,
+                    "-CAkey",
+                    self.ca_key,
+                    "-set_serial",
+                    "0x" + secrets.token_hex(16),
+                    "-days",
+                    str(LEAF_DAYS),
+                    "-sha256",
+                    "-extfile",
+                    extensions,
+                    "-out",
+                    destination,
+                ]
+            )
         self.verify(destination, name)
 
     def verify(self, path, name, *, allow_expired=False):
-        args = ["openssl", "verify", "-purpose", "sslserver", "-verify_hostname", name, "-CAfile", self.ca]
+        args = [
+            "openssl", "verify", "-purpose", "sslserver", "-verify_hostname", name, "-CAfile", self.ca
+        ]
         if allow_expired:
             args.append("-no_check_time")
         command([*args, path])
@@ -192,15 +219,33 @@ class ListenerPKI:
             raise RenewalError(CRYPTO)
 
     def initialize(self, name):
-        command([
-            "openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", str(CA_DAYS),
-            "-subj", f"/CN=Nodekit SSH TLS CA {self.port}",
-            "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-            "-addext", "subjectKeyIdentifier=hash",
-            "-keyout", self.ca_key, "-out", self.ca,
-        ])
-        command(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", self.key])
+        command(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:3072",
+                "-nodes",
+                "-days",
+                str(CA_DAYS),
+                "-subj",
+                f"/CN=Nodekit SSH TLS CA {self.port}",
+                "-addext",
+                "basicConstraints=critical,CA:TRUE,pathlen:0",
+                "-addext",
+                "keyUsage=critical,keyCertSign,cRLSign",
+                "-addext",
+                "subjectKeyIdentifier=hash",
+                "-keyout",
+                self.ca_key,
+                "-out",
+                self.ca,
+            ]
+        )
+        command(
+            ["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", self.key]
+        )
         self.ca_key.chmod(0o600)
         self.key.chmod(0o600)
         self.issue(self.cert, name)
@@ -228,6 +273,8 @@ class ListenerPKI:
         secure_directory(self.base)
         secure_directory(self.units)
         marker = json.loads(secure_file(self.marker))
+        if not isinstance(marker, dict):
+            raise RenewalError(OWNERSHIP)
         if marker.get("version") != VERSION:
             raise RenewalError(LEGACY)
         name, ssh_port = marker["server_name"], marker["ssh_port"]
@@ -238,7 +285,8 @@ class ListenerPKI:
             or self.port == ssh_port
             or not valid_name(name)
             or marker != self.identity(ssh_port, name, marker["source_ip"])
-            or secure_file(self.base / "stunnel.conf") != listener_config(self.base, self.port, ssh_port)
+            or secure_file(self.base / "stunnel.conf")
+            != listener_config(self.base, self.port, ssh_port)
             or secure_file(self.units / self.unit) != listener_unit(self.base)
             or secure_file(self.units / self.worker) != self.worker_unit()
             or secure_file(self.units / self.timer) != self.timer_unit()
@@ -255,7 +303,17 @@ class ListenerPKI:
     def check_service(self):
         for unit in (self.unit, self.worker, self.timer):
             output = command(
-                ["systemctl", "show", "-p", "FragmentPath", "-p", "DropInPaths", "-p", "NeedDaemonReload", unit],
+                [
+                    "systemctl",
+                    "show",
+                    "-p",
+                    "FragmentPath",
+                    "-p",
+                    "DropInPaths",
+                    "-p",
+                    "NeedDaemonReload",
+                    unit,
+                ],
                 BUSY,
             ).decode()
             props = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
@@ -288,9 +346,13 @@ class ListenerPKI:
     def record(self, state, detail=None):
         atomic_write(
             self.status_path,
-            json.dumps({
-                "state": state, "detail": detail, "observed_at": datetime.now(timezone.utc).isoformat(),
-            }).encode(),
+            json.dumps(
+                {
+                    "state": state,
+                    "detail": detail,
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ).encode(),
         )
 
     def refresh(self, *, force=False, expected_ca=None):

@@ -73,7 +73,9 @@ def test_due_certificate_renews_automatically(pki, monkeypatch):
     original = tls_pki.remaining
     old = manager.cert.read_bytes()
     monkeypatch.setattr(
-        tls_pki, "remaining", lambda path, seconds: False if path == manager.cert else original(path, seconds)
+        tls_pki,
+        "remaining",
+        lambda path, seconds: False if path == manager.cert else original(path, seconds),
     )
     assert manager.refresh()
     assert manager.cert.read_bytes() != old
