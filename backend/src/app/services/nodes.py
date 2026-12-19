@@ -8,6 +8,7 @@ from framework.messages import text as message_text
 
 from .backups import BackupService
 from .keys import SSHKeyService
+from .tunnel_tls import resolve_tls
 
 
 class NodeService:
@@ -69,6 +70,7 @@ class NodeService:
             JobAction.XRAY,
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
+            JobAction.TUNNEL_TLS,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -112,6 +114,7 @@ class NodeService:
             JobAction.XRAY,
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
+            JobAction.TUNNEL_TLS,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -149,6 +152,32 @@ class NodeService:
             if request.tunnel.name not in available or not set(request.tunnel.members) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         plan = self.renderer.plan(node, request.action)
+        if request.action == JobAction.TUNNEL_TLS:
+            exit_node, target, tls = resolve_tls(
+                self.nodes, self.factory, node, request.tunnel_tls
+            )
+            plan["steps"].append(
+                message_text(
+                    MessageKey.TLS_SETUP_SELECTION,
+                    name=target.name,
+                    host=exit_node.ssh.host,
+                    port=tls.port,
+                    server_name=tls.server_name,
+                    ca=tls.ca_file,
+                )
+            )
+            if request.tunnel_tls.reuse_name:
+                plan["steps"].append(
+                    message_text(MessageKey.TLS_SETUP_REUSE, name=request.tunnel_tls.reuse_name)
+                )
+            else:
+                plan["steps"].append(
+                    message_text(
+                        MessageKey.TLS_SETUP_CREATE,
+                        source=request.tunnel_tls.source_ip,
+                        ssh_port=target.ssh_port,
+                    )
+                )
         if request.action == JobAction.WIREGUARD and request.wireguard.operation == "restore":
             source = self.backups.wireguard_source(
                 request.backup_id,

@@ -31,6 +31,7 @@ from .tunnel_manager import TunnelManager
 from .tunnel_restart import TunnelRestarter
 from .tunnel_routing import TunnelRouter
 from .tunnel_setup import TunnelSetup
+from .tunnel_tls_setup import TLSListener, prepare_ingress
 from .wireguard import WireGuardManager
 from .xhttp_manager import XHTTPManager
 from .xray_routing import XrayConfigurator
@@ -143,9 +144,16 @@ class RemoteAgent:
                 finally:
                     inspector = InstallationInspector(context)
                     inspector.inspect()
-            elif action == "tunnel_restart":
+            elif action == "tunnel_tls_listener":
+                listener = TLSListener(context, self.host)
+                certificate = listener.apply()
+                context.emit(message_text(MessageKey.TLS_SETUP_LISTENER_READY, port=listener.port))
+                print(json.dumps({"certificate": certificate}), flush=True)
+            elif action in {"tunnel_restart", "tunnel_tls_apply"}:
                 inspector.inspect()
                 try:
+                    if action == "tunnel_tls_apply":
+                        prepare_ingress(context)
                     TunnelRestarter(context, self.host, self.database, inspector).apply()
                 finally:
                     inspector = InstallationInspector(context)

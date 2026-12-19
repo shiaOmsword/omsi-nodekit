@@ -31,6 +31,7 @@ from app.ports import (
 )
 from app.services import BackupService, ExecuteJob, JobService, NodeService, SSHKeyService
 from app.services.discovery_config import DiscoveryConfigService
+from app.services.tunnel_tls import TunnelTLSOperation
 from framework.database import SQLiteDatabase, SQLiteSnapshots
 from framework.entities import EntityFactory, JsonCodec, YamlCodec
 from framework.network import CommandRunner, KeyOptions, OpenSSHKeys, SSHClient, SSHOptions
@@ -103,6 +104,7 @@ def build_container(settings: Settings, *, overrides: dict | None = None) -> pun
         RemoteAgentBuilder,
         BackupService,
         ExecuteJob,
+        TunnelTLSOperation,
         JobService,
         NodeService,
         DiscoveryConfigService,
