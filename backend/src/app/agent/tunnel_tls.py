@@ -10,7 +10,8 @@ from .tunnel_errors import TunnelPreflightError
 
 def tls_proxy_command(tunnel):
     tls = tunnel["tls"]
-    return "exec " + shlex.join(
+    # OpenSSH prefixes ProxyCommand with exec before invoking the shell.
+    return shlex.join(
         [
             "openssl",
             "s_client",

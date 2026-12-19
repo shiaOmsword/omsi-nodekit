@@ -1,4 +1,10 @@
 import shlex
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +12,7 @@ import pytest
 from app.agent.configure import same_tunnels
 from app.agent.tunnel_errors import TunnelPreflightError
 from app.agent.tunnel_tls import require_tls_prerequisites
-from app.agent.tunnel_unit import render_tunnel_unit, ssh_arguments
+from app.agent.tunnel_unit import destination, render_tunnel_unit, ssh_arguments
 from app.entities import Tunnel
 
 
@@ -42,7 +48,6 @@ def test_tls_wraps_ssh_without_changing_forward_or_host_key(renderer):
     args = shlex.split(unit.split("ExecStart=", 1)[1].splitlines()[0])
     proxy = next(a for a in args if a.startswith("ProxyCommand="))
     assert shlex.split(proxy.split("=", 1)[1]) == [
-        "exec",
         "openssl",
         "s_client",
         "-quiet",
@@ -101,3 +106,68 @@ def test_tls_preflight_requires_client_and_ca_before_service_mutation(failure):
             context, configuration(tls={"port": 4443, "server_name": "exit.example.com"})
         )
     assert all(call[:4] == ["runuser", "-u", "omsi", "--"] for call in calls)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("openssl") or not shutil.which("ssh"),
+    reason="Requires native Linux OpenSSH and OpenSSL",
+)
+def test_real_ssh_client_sends_banner_over_verified_tls(tmp_path, renderer):
+    certificate = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=exit.example.test",
+            "-addext",
+            "subjectAltName=DNS:exit.example.test",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certificate),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=15,
+    )
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(certificate, key)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        tunnel = Tunnel(
+            name="local",
+            host="127.0.0.1",
+            tls={
+                "port": listener.getsockname()[1],
+                "server_name": "exit.example.test",
+                "ca_file": str(certificate),
+            },
+        ).model_dump(mode="json")
+
+        def receive_banner():
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(5)
+                with server.wrap_socket(connection, server_side=True) as secure:
+                    secure.sendall(b"SSH-2.0-NodekitTest\r\n")
+                    return secure.recv(256)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            received = pool.submit(receive_banner)
+            command = ssh_arguments(tunnel, renderer.policy.model_dump(), renderer.ssh.model_dump())
+            # The fixture intentionally closes before SSH authentication. The test
+            # verifies OpenSSH actually launches its ProxyCommand and sends a banner.
+            result = subprocess.run(
+                command + [destination(tunnel)], capture_output=True, timeout=15
+            )
+            assert received.result(timeout=6).startswith(b"SSH-2.0-"), result.stderr
