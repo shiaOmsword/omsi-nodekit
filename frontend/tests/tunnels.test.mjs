@@ -38,3 +38,12 @@ test('SSH plan clearly identifies the remote mutation and restart', () => {
   assert.ok(html.includes('Изменяет сервер') && html.includes('Xray перезапустится'));
   assert.ok(!html.includes('Сервисы на VPS не изменяются'));
 });
+
+test('SSH-TLS preparation shows the outer TLS port and the separate SSH port', () => {
+  const tlsRecord = { ...record, yaml: stringify({ tunnels: [
+    { name: 'gb', host: '203.0.113.20', ssh_port: 2222, local_port: 15443, target_port: 8443,
+      tls: { port: 4443, server_name: 'exit.example.com' } },
+  ] }) };
+  const html = renderToStaticMarkup(React.createElement(TunnelModal, { ...common, record: tlsRecord, report, onPreview: noop }));
+  assert.ok(html.includes('SSH-TLS') && html.includes('203.0.113.20:4443') && html.includes('SSH:2222'));
+});

@@ -30,6 +30,7 @@ import { TunnelPoolModal } from './features/nodes/TunnelPoolModal';
 import { parse, stringify } from 'yaml';
 import { TunnelRoutesModal } from './features/nodes/TunnelRoutesModal';
 import { TunnelModal } from './features/nodes/TunnelModal';
+import { TunnelTLSModal } from './features/nodes/TunnelTLSModal';
 import { DiscoveryModal } from './features/nodes/DiscoveryModal';
 import { NodeManagementModal } from './features/nodes/NodeManagementModal';
 import { OperationsPage, OperationDetail } from './features/operations/OperationsPage';
@@ -69,6 +70,7 @@ type ModalState =
   | { kind: 'assign-key'; keyId: string }
   | { kind: 'deployment'; record: NodeRecord; report: InstallationReport | null; backupId?: string }
   | { kind: 'panel-access'; record: NodeRecord; report: InstallationReport }
+  | { kind: 'tunnel-tls'; record: NodeRecord; name: string }
   | { kind: 'tunnel'; record: NodeRecord; report: InstallationReport }
   | { kind: 'balancer'; record: NodeRecord; report: InstallationReport }
   | { kind: 'tunnel-routes'; record: NodeRecord; report: InstallationReport }
@@ -455,6 +457,9 @@ export default function App() {
       case 'pool':
         return <TunnelPoolModal {...common} record={modal.record} report={modal.report}
           onPreview={(options) => preview(modal.record, 'tunnel_setup', null, options)} />;
+      case 'tunnel-tls':
+        return <TunnelTLSModal {...common} record={modal.record} name={modal.name} nodes={w.nodes}
+          onPreview={(options) => preview(modal.record, 'tunnel_tls', null, options)} />;
       case 'tunnel':
         return <TunnelModal {...common} record={modal.record} report={modal.report}
           onPreview={(options) => preview(modal.record, 'tunnel_setup', null, options)} />;
@@ -702,6 +707,12 @@ export default function App() {
             }}
             onTunnelRoutes={() => {
               if (w.selected && reportJob?.report && requireSaved()) showModal({ kind: 'tunnel-routes', record: w.selected, report: reportJob.report });
+            }}
+            onTLSRenew={(port, expected_ca_sha256) => {
+              if (w.selected && requireSaved()) void preview(w.selected, 'tls_renew', null, { tls_renew: { port, expected_ca_sha256 } });
+            }}
+            onTunnelTLS={(name) => {
+              if (w.selected && requireSaved()) showModal({ kind: 'tunnel-tls', record: w.selected, name });
             }}
             onRestartTunnels={(names) => {
               if (w.selected && requireSaved()) void preview(w.selected, 'tunnel_restart', null, { tunnel_restart: { names } });

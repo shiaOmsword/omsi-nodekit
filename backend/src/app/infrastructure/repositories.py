@@ -23,11 +23,27 @@ class SQLiteNodeRepository(NodeRepository):
         self.database = database
 
     def save(self, node: StoredNode) -> StoredNode:
-        with self.database.connect() as db:
+        with self.database.connect(immediate=True) as db:
+            if db.execute(
+                "SELECT 1 FROM jobs WHERE node_id=? AND action='tunnel_tls' "
+                "AND status IN ('queued','running')",
+                (node.id,),
+            ).fetchone():
+                raise ConflictError(message_text(MessageKey.NODE_BUSY))
             db.execute(
                 "INSERT INTO nodes (id,name,yaml,revision) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,yaml=excluded.yaml,revision=excluded.revision",
                 (node.id, node.name, node.yaml, node.revision),
             )
+        return self.get(node.id)
+
+    def save_if_revision(self, node: StoredNode, revision: str) -> StoredNode:
+        with self.database.connect(immediate=True) as db:
+            updated = db.execute(
+                "UPDATE nodes SET name=?,yaml=?,revision=? WHERE id=? AND revision=?",
+                (node.name, node.yaml, node.revision, node.id, revision),
+            )
+            if updated.rowcount != 1:
+                raise ConflictError(message_text(MessageKey.CONFIGURATION_CHANGED))
         return self.get(node.id)
 
     def set_state(self, node_id: str, state: NodeState) -> StoredNode:

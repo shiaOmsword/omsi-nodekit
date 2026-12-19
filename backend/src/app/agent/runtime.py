@@ -25,12 +25,14 @@ from .subscription_maintenance import SubscriptionMaintenanceAgent
 from .subscriptions import SubscriptionDiagnostics
 from .system_backup import SystemRestorer, create_bundle
 from .tcp_tuning import TCPConfigurator
+from .tls_renewal import renew_listener
 from .traffic_probe import TrafficProbe
 from .tunnel_control import TunnelController
 from .tunnel_manager import TunnelManager
 from .tunnel_restart import TunnelRestarter
 from .tunnel_routing import TunnelRouter
 from .tunnel_setup import TunnelSetup
+from .tunnel_tls_setup import TLSListener, prepare_ingress
 from .wireguard import WireGuardManager
 from .xhttp_manager import XHTTPManager
 from .xray_routing import XrayConfigurator
@@ -143,6 +145,29 @@ class RemoteAgent:
                 finally:
                     inspector = InstallationInspector(context)
                     inspector.inspect()
+            elif action == "tls_renew":
+                try:
+                    renew_listener(context)
+                finally:
+                    try:
+                        inspector.inspect()
+                    except Exception:
+                        context.emit(message_text(MessageKey.TLS_SETUP_INVENTORY), "warning")
+            elif action == "tunnel_tls_listener":
+                listener = TLSListener(context, self.host)
+                certificate = listener.apply()
+                context.emit(message_text(MessageKey.TLS_SETUP_LISTENER_READY, port=listener.port))
+                print(json.dumps({"certificate": certificate}), flush=True)
+            elif action == "tunnel_tls_apply":
+                inspector.inspect()
+                prepare_ingress(context)
+                TunnelRestarter(context, self.host, self.database, inspector).apply()
+                try:
+                    InstallationInspector(context).inspect()
+                except Exception:
+                    # Migration was committed. Do not lose the saved TLS settings
+                    # just because the independent follow-up inventory failed.
+                    context.emit(message_text(MessageKey.TLS_SETUP_INVENTORY), "warning")
             elif action == "tunnel_restart":
                 inspector.inspect()
                 try:

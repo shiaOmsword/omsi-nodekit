@@ -139,6 +139,14 @@ class SSHNodeExecutor(NodeExecutor):
                     if len(line.encode("utf-8")) > self.settings.discovery.metadata_bytes:
                         raise InfrastructureError(message_text(MessageKey.INSPECTION_TOO_LARGE))
                     yield ExecutionEvent(report=InstallationReport.model_validate(event["report"]))
+                elif "certificate" in event:
+                    if (
+                        action != "tunnel_tls_listener"
+                        or set(event) != {"certificate"}
+                        or not isinstance(event["certificate"], str)
+                    ):
+                        raise InfrastructureError(message_text(MessageKey.REMOTE_EVENT_INVALID))
+                    yield ExecutionEvent(certificate=event["certificate"])
                 elif "backup" in event:
                     encoded = event["backup"]
                     if not isinstance(encoded, str) or len(encoded) > (

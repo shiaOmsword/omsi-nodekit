@@ -14,6 +14,7 @@ from .context import AgentContext
 from .database import PanelDatabase
 from .diagnostics import Diagnostics
 from .host import HostEnvironment
+from .tunnel_tls import require_tls_prerequisites
 
 
 class DeploymentService:
@@ -53,6 +54,7 @@ class DeploymentService:
         for port in ports:
             self.host.require_free(port)
         for tunnel in node["tunnels"]:
+            require_tls_prerequisites(self.context, tunnel)
             import pwd
 
             pwd.getpwnam(tunnel["user"])

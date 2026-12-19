@@ -16,10 +16,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Workspace } from '../../app/useWorkspace';
-import type { Action, Backup, JobDetail, InboundFinding } from '../../types';
+import type { Action, Backup, JobDetail, InboundFinding, TunnelConfig } from '../../types';
 import type { Route } from '../../framework/navigation/router';
 import { Button, EmptyState, Loading, PageHeading } from '../../framework/components';
-import { actionLabels, formatDate, isRunning } from '../../app/format';
+import { actionLabels, formatDate, isRunning, tunnelEndpoint } from '../../app/format';
 import { messages } from '../../framework/messages';
 import { InstallationReportView } from './InstallationReportView';
 import { JobTable } from '../operations/JobTable';
@@ -29,6 +29,7 @@ import type { BenchmarkProfile } from '../../types';
 import { PanelAccessReport } from './PanelAccessReport';
 import { NetworkReport } from './NetworkReport';
 import { TunnelHistoryPanel } from './TunnelHistoryPanel';
+import { TLSListenerPanel } from './TLSListenerPanel';
 
 const actionIcons = {
   check: ShieldCheck,
@@ -46,6 +47,8 @@ const actionIcons = {
   network_benchmark: Gauge,
   tunnel: Activity,
   tunnel_restart: Activity,
+  tunnel_tls: ShieldCheck,
+  tls_renew: ShieldCheck,
   tunnel_route: Activity,
   tunnel_setup: Activity,
   tunnel_control: Activity,
@@ -81,6 +84,8 @@ export function NodePage({
   onTraffic,
   onTunnel,
   onRestartTunnels,
+  onTunnelTLS,
+  onTLSRenew,
   onTunnelRoutes,
   onBalancer,
   onControlTunnels,
@@ -110,6 +115,8 @@ export function NodePage({
   onTraffic: (item: InboundFinding) => void;
   onTunnel: () => void;
   onRestartTunnels: (names: string[]) => void;
+  onTunnelTLS: (name: string) => void;
+  onTLSRenew: (port: number, expectedCA: string) => void;
   onTunnelRoutes: () => void;
   onBalancer: () => void;
   onControlTunnels: (names: string[], operation: 'enable' | 'disable') => void;
@@ -137,7 +144,7 @@ export function NodePage({
   const archived = state === 'archived';
   const locked = w.busy || !!runningJob || archived || w.dirty;
   const config = w.config;
-  const sshTunnels: { name: string; host: string; ssh_port: number; local_port: number; target_port: number; host_key_policy?: 'strict' | 'accept-new' }[] = parse(node.yaml)?.tunnels || [];
+  const sshTunnels: TunnelConfig[] = parse(node.yaml)?.tunnels || [];
   const sourceMatches =
     !!reportJob?.report &&
     reportJob.report.ssh_host === config?.ssh.host &&
@@ -320,7 +327,7 @@ export function NodePage({
       {route.tab === 'operations' &&
         (!action ? (
           <div className="operation-grid">
-            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
+            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
               const Icon = actionIcons[id];
               return (
                 <button
@@ -521,6 +528,8 @@ export function NodePage({
           onDelete={(item) => onInbound(item, true)} onTest={onTraffic} onClient={onClient} onPublish={onPublishXHTTP} onRestoreClients={onRestoreClients} />) :
           <EmptyState title="Нужен актуальный отчёт выбранной панели" description="Запусти обнаружение и выбери установку 3x-ui." />}</div></section>}
       {route.tab === 'overview' && <PanelAccessReport record={node} report={report} locked={locked} onSettings={onPanelAccess} />}
+      {route.tab === 'tunnels' && (!sshTunnels.length || !!report?.tls_listeners?.length) && <TLSListenerPanel items={report?.tls_listeners} busy={locked}
+        onRefresh={() => onPlan('check')} onRenew={onTLSRenew} />}
       {route.tab === 'tunnels' && <section className="card">
         <div className="section-heading">
           <div><h2>SSH-туннели</h2><p>Отдельные процессы systemd, локальные TCP-порты и маршруты Xray. Состояние службы не равно проверке выхода.</p></div>
@@ -536,13 +545,14 @@ export function NodePage({
         </div>
         <div className="card-content">
           {!sshTunnels.length ? <EmptyState title="Нет туннелей в YAML" description="Добавь tunnels в конфигурации ноды: host, ssh_port, local_port, target_port, identity_file, known_hosts_file." /> :
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>SSH</th><th>Локальный порт → выход</th><th>Ключ сервера</th><th>Systemd</th><th>Действия</th></tr></thead><tbody>
+            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>Транспорт</th><th>Локальный порт → выход</th><th>Ключ сервера</th><th>Systemd</th><th>Действия</th></tr></thead><tbody>
               {sshTunnels.map((t) => { const live = report?.tunnels?.find((item) => item.name === t.name);
-                return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{t.host}:{t.ssh_port || 22}</code></td>
+                return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{tunnelEndpoint(t, live?.ssh_port)}</code></td>
                   <td><code>127.0.0.1:{t.local_port} → 127.0.0.1:{t.target_port}</code></td>
                   <td>{t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
                   <td>{live ? `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
                   <td><div className="row-actions"><Button small disabled={locked || !canDeploy} onClick={() => onRestartTunnels([t.name])}>Перезапустить</Button>
+                  <Button small disabled={locked || !canDeploy} onClick={() => onTunnelTLS(t.name)}>SSH-TLS</Button>
                   <Button small disabled={locked || !canDeploy || !live} onClick={() => onControlTunnels([t.name], live?.active || live?.enabled ? 'disable' : 'enable')}>{live?.active || live?.enabled ? 'Выключить' : 'Включить'}</Button></div></td></tr>; })}
             </tbody></table></div>}
           {sshTunnels.length > 0 && <TunnelHistoryPanel tunnels={(report?.tunnels || []).filter(t => sshTunnels.some(configured => configured.name === t.name))} observedAt={report?.observed_at} />}
@@ -561,9 +571,9 @@ export function NodePage({
             </tbody></table></div>
           </div>
           <p className="feature-hint">Порядок: подготовить туннели → создать балансировщик → настроить маршрут для WG и VLESS. «Поднять пул» выполняет первые два шага для выбранных туннелей из YAML.</p>
-          <p className="feature-hint">«Перезапустить» применяет сохранённые SSH-настройки из YAML; смена локального порта также обновляет принадлежащие туннелю Xray outbounds. Включение/выключение меняет и службу, и автозапуск. Перезапуск прерывает текущие соединения.</p>
+          <p className="feature-hint">«Перезапустить» применяет сохранённые SSH-настройки из YAML, включая SSH-TLS; смена локального порта также обновляет принадлежащие туннелю Xray outbounds. Включение/выключение меняет и службу, и автозапуск. Перезапуск прерывает текущие соединения.</p>
           <p className="feature-hint">Новые балансировщики используют roundRobin с fallback direct по умолчанию: при отказе туннелей выход может идти через эту VPS. Для блокировки выбери blackhole. Существующие балансировщики сохраняют свой fallback.</p>
-          <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new.</p>
+          <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new. Для SSH-TLS дополнительно проверяется сертификат удалённого TLS-сервера.</p>
         </div>
       </section>}
       {route.tab === 'network' && <NetworkBenchmarkPanel key={node.id} nodeId={node.id} jobs={nodeJobs} locked={locked} onPreview={onBenchmark} />}

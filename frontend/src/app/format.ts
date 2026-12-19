@@ -1,4 +1,4 @@
-import type { Action, Job, JobDetail } from '../types';
+import type { Action, Job, JobDetail, TunnelConfig } from '../types';
 
 export const actionLabels: Record<Action, { title: string; description: string }> = {
   attach_caddy: { title: 'Подключить Caddy', description: 'Подключить выбранный Caddy к установленной панели и подготовить подписки и XHTTP.' },
@@ -14,6 +14,8 @@ export const actionLabels: Record<Action, { title: string; description: string }
   tunnel_control: { title: 'Включение / выключение туннелей', description: 'Изменить состояние выбранных служб SSH и их автозапуск.' },
   xray: { title: 'Настройка маршрутизации Xray', description: 'Создать балансировщик или сохранить маршрут выбранных inbound.' },
   tunnel_route: { title: 'Inbound общего SSH-выхода', description: 'Направить несколько inbound через установленный туннель или пул.' },
+  tls_renew: { title: 'Продление TLS-сертификата', description: 'Выпустить новый серверный сертификат под прежним CA независимо от срока.' },
+  tunnel_tls: { title: 'Настройка SSH-TLS', description: 'Подготовить или переиспользовать TLS-сервер и применить транспорт к выбранному SSH-туннелю.' },
   tunnel_restart: { title: 'Перезапуск SSH-туннелей', description: 'Перезапустить выбранные службы SSH из YAML и проверить их процессы и локальные порты.' },
   tunnel: { title: 'SSH-выход', description: 'Создать SSH-туннель и направить выбранный inbound через выходную ноду.' },
   inbound: { title: 'Изменение inbound', description: 'Порт, SNI, название и правила UFW выбранного inbound.' },
@@ -66,4 +68,11 @@ export function downloadLog(job: JobDetail) {
   link.download = 'nodekit-' + job.node_id + '-' + job.id + '.log';
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export function tunnelEndpoint(tunnel: TunnelConfig, fallbackPort = 22): string {
+  const sshPort = tunnel.ssh_port ?? fallbackPort;
+  return tunnel.tls
+    ? `SSH-TLS · ${tunnel.host}:${tunnel.tls.port} → SSH:${sshPort}`
+    : `${tunnel.host}:${sshPort}`;
 }

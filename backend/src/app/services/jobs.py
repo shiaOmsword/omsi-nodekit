@@ -1,6 +1,7 @@
 import logging
 
 from app.entities import Job, JobAction, JobEvent, JobStatus, NodeFactory
+from app.entities.network import TunnelTLSRequest
 from app.ports import JobRepository, NodeExecutor, NodeRepository
 from framework.entities import ApplicationError, InfrastructureError, ValidationError
 from framework.logging import bind_context
@@ -9,15 +10,23 @@ from framework.messages import text as message_text
 from framework.tasks import TaskScheduler
 
 from .backups import BackupService
+from .tunnel_tls import TunnelTLSOperation, resolve_tls
 
 logger = logging.getLogger("nodekit.jobs")
 
 
 class ExecuteJob:
-    def __init__(self, jobs: JobRepository, executor: NodeExecutor, backups: BackupService):
+    def __init__(
+        self,
+        jobs: JobRepository,
+        executor: NodeExecutor,
+        backups: BackupService,
+        tunnel_tls: TunnelTLSOperation,
+    ):
         self.jobs = jobs
         self.executor = executor
         self.backups = backups
+        self.tunnel_tls = tunnel_tls
 
     def run(self, job: Job, node, backup_id: str | None, options=None):
         received = None
@@ -35,11 +44,14 @@ class ExecuteJob:
                     from app.system_backup import database_content
 
                     content = database_content(content, self.backups.limits.backup_bytes)
-                execution = (
-                    self.executor.execute(node, job.action, content, options)
-                    if options
-                    else self.executor.execute(node, job.action, content)
-                )
+                if job.action == JobAction.TUNNEL_TLS:
+                    execution = self.tunnel_tls.run(node, options)
+                else:
+                    execution = (
+                        self.executor.execute(node, job.action, content, options)
+                        if options
+                        else self.executor.execute(node, job.action, content)
+                    )
                 for event in execution:
                     if event.report is not None:
                         self.jobs.save_report(job.id, event.report)
@@ -58,6 +70,8 @@ class ExecuteJob:
                             else f"{node.id}-x-ui.db",
                             node,
                         ).id
+                    elif event.certificate is not None:
+                        raise InfrastructureError(message_text(MessageKey.REMOTE_EVENT_INVALID))
                     else:
                         self.jobs.append_event(
                             JobEvent(job_id=job.id, level=event.level, message=event.message)
@@ -119,6 +133,8 @@ class JobService:
             JobAction.XRAY,
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
+            JobAction.TUNNEL_TLS,
+            JobAction.TLS_RENEW,
             JobAction.TUNNEL_ROUTE,
             JobAction.XHTTP,
             JobAction.WIREGUARD,
@@ -131,6 +147,7 @@ class JobService:
                     action
                     not in {
                         JobAction.TCP_TUNING,
+                        JobAction.TLS_RENEW,
                         JobAction.SYSTEM_RESTORE,
                         JobAction.NETWORK_BENCHMARK,
                     }
@@ -158,6 +175,14 @@ class JobService:
                 or not set(names) <= {t.name for t in node.tunnels}
             ):
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+        if action == JobAction.TUNNEL_TLS:
+            resolve_tls(
+                self.nodes,
+                self.factory,
+                node,
+                TunnelTLSRequest.model_validate(options["tunnel_tls"]),
+            )
+            options = {**options, "source_revision": stored.revision}
         if action == JobAction.TUNNEL_RESTART:
             available = {t.name for t in node.tunnels}
             names = options["tunnel_restart"].get("names", [])

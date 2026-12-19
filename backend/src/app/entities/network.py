@@ -258,6 +258,42 @@ class TunnelRestartRequest(StrictModel):
         return value
 
 
+class TunnelTLSRequest(StrictModel):
+    name: Slug
+    exit_node_id: Slug
+    exit_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    reuse_name: Slug | None = None
+    port: Port | None = None
+    server_name: Host | None = None
+    source_ip: ipaddress.IPv4Address | None = None
+
+    @model_validator(mode="after")
+    def valid_mode(self):
+        new = (self.port, self.server_name, self.source_ip)
+        if self.reuse_name:
+            valid = self.reuse_name != self.name and not any(v is not None for v in new)
+        else:
+            valid = all(v is not None for v in new)
+            if valid:
+                valid = (
+                    self.source_ip.is_global
+                    and not self.source_ip.is_multicast
+                    and "." in self.server_name
+                    and all(
+                        re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                        for label in self.server_name.split(".")
+                    )
+                )
+        if not valid:
+            raise ValueError(message_text(MessageKey.TLS_SETUP_INVALID))
+        return self
+
+
+class TLSRenewRequest(StrictModel):
+    port: Port
+    expected_ca_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class TunnelControlRequest(TunnelRestartRequest):
     operation: Literal["enable", "disable"]
 

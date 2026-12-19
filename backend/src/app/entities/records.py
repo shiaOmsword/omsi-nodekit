@@ -29,6 +29,8 @@ class JobAction(StrEnum):
     XRAY = "xray"
     TUNNEL = "tunnel"
     TUNNEL_RESTART = "tunnel_restart"
+    TUNNEL_TLS = "tunnel_tls"
+    TLS_RENEW = "tls_renew"
     TUNNEL_ROUTE = "tunnel_route"
     XHTTP = "xhttp"
     WIREGUARD = "wireguard"
@@ -128,10 +130,17 @@ class ExecutionEvent(Entity):
     message: str | None = None
     level: str = "info"
     backup: bytes | None = None
+    certificate: str | None = Field(default=None, max_length=16384)
 
     @model_validator(mode="after")
     def one_kind(self):
-        if sum(value is not None for value in (self.message, self.backup, self.report)) != 1:
+        if (
+            sum(
+                value is not None
+                for value in (self.message, self.backup, self.report, self.certificate)
+            )
+            != 1
+        ):
             raise ValueError(message_text(MessageKey.EVENT_CONTENT_INVALID))
         if self.level not in {"info", "warning", "error"}:
             raise ValueError(message_text(MessageKey.EVENT_LEVEL_INVALID))

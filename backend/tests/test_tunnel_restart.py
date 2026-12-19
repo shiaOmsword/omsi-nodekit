@@ -207,6 +207,31 @@ def set_changes(m, **changes):
     m.new = m.state.new = m.context.payload["files"][m.unit] = m.renderer.tunnel_unit(new, 0)
 
 
+@pytest.mark.parametrize("foreign_edit", [False, True])
+def test_restart_upgrades_exact_legacy_tls_unit(migration, foreign_edit):
+    m = migration
+    set_changes(m, tls={"port": 4444, "server_name": "exit.example.test", "ca_file": "/etc/ca.pem"})
+    manifest = json.loads(m.manifest.read_bytes())
+    manifest["node"]["tunnels"] = copy.deepcopy(m.context.node["tunnels"])
+    m.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    legacy = m.new.replace(" -nocommands ", " ", 1)
+    if foreign_edit:
+        legacy += "# operator edit\n"
+    m.path.write_text(legacy, encoding="utf-8")
+
+    if foreign_edit:
+        with pytest.raises(TunnelPreflightError):
+            m.restarter.apply()
+        assert m.path.read_text(encoding="utf-8") == legacy
+        assert not any(args[:2] == ["systemctl", "restart"] for args in m.state.calls)
+    else:
+        m.restarter.apply()
+        assert m.path.read_text(encoding="utf-8") == m.new
+        assert m.state.authenticated == m.context.node["tunnels"]
+        assert ["systemctl", "daemon-reload"] in m.state.calls
+        assert ["systemctl", "restart", m.unit] in m.state.calls
+
+
 @pytest.fixture
 def port_migration(migration, monkeypatch):
     m = migration
@@ -475,3 +500,50 @@ def test_strict_authentication_uses_private_control_socket(migration, monkeypatc
     assert "UpdateHostKeys=no" in args
     assert "-N" in args and "-T" in args and "-L" not in args and "-f" not in args
     assert kwargs["start_new_session"] is True
+
+
+def set_tls_migration(migration, tls):
+    m = migration
+    manifest = json.loads(m.manifest.read_bytes())
+    # Simulate a manifest written before TLS support existed.
+    manifest["node"]["tunnels"][0].pop("tls", None)
+    m.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+    desired = copy.deepcopy(manifest["node"])
+    desired["tunnels"][0]["tls"] = tls
+    current = Node.model_validate(desired)
+    m.context.node = current.export_config()
+    m.new = m.renderer.tunnel_unit(current, 0)
+    m.state.new = m.new
+    m.context.payload["files"][m.unit] = m.new
+
+
+def test_transport_migration_reuses_same_ssh_identity_and_local_port(migration):
+    m = migration
+    tls = {"port": 4443, "server_name": "exit.example.com", "ca_file": "/etc/nodekit/ca.pem"}
+    set_tls_migration(m, tls)
+    m.restarter.apply()
+    assert m.path.read_text(encoding="utf-8") == m.new
+    assert "ProxyCommand=" in m.new
+    assert json.loads(m.manifest.read_bytes())["node"]["tunnels"][0]["tls"] == tls
+    assert m.state.authenticated[-1]["tls"] == tls
+    assert any("[203.0.113.10]:2222" in args for args in m.state.checks)
+
+    current = copy.deepcopy(m.context.node)
+    current["tunnels"][0]["tls"] = None
+    direct = Node.model_validate(current)
+    m.context.node = direct.export_config()
+    m.context.payload["files"][m.unit] = m.renderer.tunnel_unit(direct, 0)
+    m.restarter.apply()
+    assert m.path.read_text(encoding="utf-8") == m.old
+    assert json.loads(m.manifest.read_bytes())["node"]["tunnels"][0]["tls"] is None
+
+
+def test_transport_migration_failure_preserves_direct_tunnel(migration):
+    m = migration
+    set_tls_migration(m, {"port": 4443, "server_name": "exit.example.com"})
+    before = m.path.read_bytes(), m.manifest.read_bytes()
+    m.state.fail = True
+    with pytest.raises(RuntimeError):
+        m.restarter.apply()
+    assert (m.path.read_bytes(), m.manifest.read_bytes()) == before
+    assert m.state.active

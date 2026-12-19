@@ -23,6 +23,9 @@ class NodeRepository(ABC):
     def save(self, node: StoredNode) -> StoredNode: ...
 
     @abstractmethod
+    def save_if_revision(self, node: StoredNode, revision: str) -> StoredNode: ...
+
+    @abstractmethod
     def get(self, node_id: str) -> StoredNode: ...
 
     @abstractmethod

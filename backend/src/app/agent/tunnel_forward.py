@@ -7,6 +7,7 @@ from framework.messages import MessageKey
 from framework.messages import text as message_text
 
 from .tunnel_errors import TunnelPreflightError
+from .tunnel_tls import require_tls_prerequisites
 
 
 class TunnelForward:
@@ -59,6 +60,7 @@ class TunnelForward:
                     message_text(key, user=tunnel["user"], path=path)
                 ) from exc
 
+        require_tls_prerequisites(context, tunnel)
         require_permission("-r", tunnel["identity_file"])
         known_hosts = tunnel["known_hosts_file"]
         if tunnel.get("host_key_policy", D.tunnel_host_key_policy) == "accept-new":
