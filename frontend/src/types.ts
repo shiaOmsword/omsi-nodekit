@@ -233,6 +233,15 @@ export interface TunnelHistory {
   last_entry_at: string | null;
   windows: TunnelHistoryWindow[];
 }
+export interface TunnelConfig {
+  name: string;
+  host: string;
+  ssh_port?: number;
+  local_port?: number;
+  target_port?: number;
+  host_key_policy?: 'strict' | 'accept-new';
+  tls?: { port: number; server_name: string; ca_file?: string } | null;
+}
 export interface TunnelFinding {
   name: string;
   host: string;

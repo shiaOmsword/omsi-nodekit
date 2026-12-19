@@ -16,10 +16,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Workspace } from '../../app/useWorkspace';
-import type { Action, Backup, JobDetail, InboundFinding } from '../../types';
+import type { Action, Backup, JobDetail, InboundFinding, TunnelConfig } from '../../types';
 import type { Route } from '../../framework/navigation/router';
 import { Button, EmptyState, Loading, PageHeading } from '../../framework/components';
-import { actionLabels, formatDate, isRunning } from '../../app/format';
+import { actionLabels, formatDate, isRunning, tunnelEndpoint } from '../../app/format';
 import { messages } from '../../framework/messages';
 import { InstallationReportView } from './InstallationReportView';
 import { JobTable } from '../operations/JobTable';
@@ -137,7 +137,7 @@ export function NodePage({
   const archived = state === 'archived';
   const locked = w.busy || !!runningJob || archived || w.dirty;
   const config = w.config;
-  const sshTunnels: { name: string; host: string; ssh_port: number; local_port: number; target_port: number; host_key_policy?: 'strict' | 'accept-new' }[] = parse(node.yaml)?.tunnels || [];
+  const sshTunnels: TunnelConfig[] = parse(node.yaml)?.tunnels || [];
   const sourceMatches =
     !!reportJob?.report &&
     reportJob.report.ssh_host === config?.ssh.host &&
@@ -536,9 +536,9 @@ export function NodePage({
         </div>
         <div className="card-content">
           {!sshTunnels.length ? <EmptyState title="Нет туннелей в YAML" description="Добавь tunnels в конфигурации ноды: host, ssh_port, local_port, target_port, identity_file, known_hosts_file." /> :
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>SSH</th><th>Локальный порт → выход</th><th>Ключ сервера</th><th>Systemd</th><th>Действия</th></tr></thead><tbody>
+            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>Транспорт</th><th>Локальный порт → выход</th><th>Ключ сервера</th><th>Systemd</th><th>Действия</th></tr></thead><tbody>
               {sshTunnels.map((t) => { const live = report?.tunnels?.find((item) => item.name === t.name);
-                return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{t.host}:{t.ssh_port || 22}</code></td>
+                return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{tunnelEndpoint(t, live?.ssh_port)}</code></td>
                   <td><code>127.0.0.1:{t.local_port} → 127.0.0.1:{t.target_port}</code></td>
                   <td>{t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
                   <td>{live ? `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
@@ -561,9 +561,9 @@ export function NodePage({
             </tbody></table></div>
           </div>
           <p className="feature-hint">Порядок: подготовить туннели → создать балансировщик → настроить маршрут для WG и VLESS. «Поднять пул» выполняет первые два шага для выбранных туннелей из YAML.</p>
-          <p className="feature-hint">«Перезапустить» применяет сохранённые SSH-настройки из YAML; смена локального порта также обновляет принадлежащие туннелю Xray outbounds. Включение/выключение меняет и службу, и автозапуск. Перезапуск прерывает текущие соединения.</p>
+          <p className="feature-hint">«Перезапустить» применяет сохранённые SSH-настройки из YAML, включая SSH-TLS; смена локального порта также обновляет принадлежащие туннелю Xray outbounds. Включение/выключение меняет и службу, и автозапуск. Перезапуск прерывает текущие соединения.</p>
           <p className="feature-hint">Новые балансировщики используют roundRobin с fallback direct по умолчанию: при отказе туннелей выход может идти через эту VPS. Для блокировки выбери blackhole. Существующие балансировщики сохраняют свой fallback.</p>
-          <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new.</p>
+          <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new. Для SSH-TLS дополнительно проверяется сертификат удалённого TLS-сервера.</p>
         </div>
       </section>}
       {route.tab === 'network' && <NetworkBenchmarkPanel key={node.id} nodeId={node.id} jobs={nodeJobs} locked={locked} onPreview={onBenchmark} />}

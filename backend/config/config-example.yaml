@@ -35,6 +35,7 @@ caddy:
 
 # Tunnel keys and known_hosts below must already exist ON THE VPS.
 # SSH ports 22 and 2222 are pre-configured on the destination manually.
+# Optional tls wraps SSH in a verified TLS connection; see docs/ssh-egress.md.
 # Each entry starts a separate systemd/SSH process.
 tunnels: []
 #  - name: gb-22
@@ -53,6 +54,10 @@ tunnels: []
 #    target_port: 443
 #    identity_file: /home/omsi/.ssh/gb_xray_tunnel
 #    known_hosts_file: /home/omsi/.ssh/known_hosts
+#    tls:
+#      port: 4443  # TLS listener on host; SSH host key is still checked for ssh_port
+#      server_name: exit.example.com  # DNS SAN on the TLS server certificate
+#      ca_file: /etc/ssl/certs/ca-certificates.crt  # on the ingress VPS
 
 # Optional: existing SOCKS inbound ON THE VPS routed through your outbound.
 # A successful TCP connection alone does not prove that VPN traffic works.

@@ -1,4 +1,4 @@
-import type { Action, Job, JobDetail } from '../types';
+import type { Action, Job, JobDetail, TunnelConfig } from '../types';
 
 export const actionLabels: Record<Action, { title: string; description: string }> = {
   attach_caddy: { title: 'Подключить Caddy', description: 'Подключить выбранный Caddy к установленной панели и подготовить подписки и XHTTP.' },
@@ -66,4 +66,11 @@ export function downloadLog(job: JobDetail) {
   link.download = 'nodekit-' + job.node_id + '-' + job.id + '.log';
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export function tunnelEndpoint(tunnel: TunnelConfig, fallbackPort = 22): string {
+  const sshPort = tunnel.ssh_port ?? fallbackPort;
+  return tunnel.tls
+    ? `SSH-TLS · ${tunnel.host}:${tunnel.tls.port} → SSH:${sshPort}`
+    : `${tunnel.host}:${sshPort}`;
 }
