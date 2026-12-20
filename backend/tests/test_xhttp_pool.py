@@ -337,9 +337,7 @@ def test_xhttp_manager_creates_owned_site_and_inbound_without_touching_other_sit
     manager.apply(owned.base)
     if scenario == "rename":
         clients = copy.deepcopy(items[2]["settings"])
-        owned.inspector.report["caddy"][0]["routes"].append(
-            {"hosts": [domain], "listen": [":443"]}
-        )
+        owned.inspector.report["caddy"][0]["routes"].append({"hosts": [domain], "listen": [":443"]})
         context.payload["options"]["xhttp"].update(
             operation="update",
             id=2,
