@@ -37,6 +37,18 @@ def load_routes(base):
     return data
 
 
+def route_uses_https(route):
+    """Treat absent or unrecognized listener metadata as a possible HTTPS conflict."""
+    listeners = route.get("listen") or []
+    if not listeners:
+        return True
+    for listener in listeners:
+        port = listener.rsplit(":", 1)[-1]
+        if not port.isdecimal() or int(port) == 443:
+            return True
+    return False
+
+
 def site_for(route):
     # Domain and path are already strictly validated at the Pydantic boundary.
     return (
@@ -92,7 +104,10 @@ class XHTTPManager:
             raise RuntimeError(message_text(MessageKey.DEPLOYMENT_CADDY_UNSAFE))
         previous_site = site_path.read_bytes()
         routes = load_routes(base)
-        if request["domain"].lower() == node["caddy"]["domain"].lower():
+        if (
+            node["caddy"]["https_port"] == 443
+            and request["domain"].lower() == node["caddy"]["domain"].lower()
+        ):
             raise RuntimeError(message_text(MessageKey.DEPLOYMENT_CADDY_COLLISION))
         if any(
             r["domain"].lower() == request["domain"].lower()
@@ -122,9 +137,11 @@ class XHTTPManager:
         existing = next((r for r in routes if r["id"] == request.get("id")), None)
         if request["operation"] == "update" and not existing:
             raise RuntimeError(message_text(MessageKey.INBOUND_REQUEST_INVALID))
-        # Refuse adopting any existing or wildcard third-party hostname. On
-        # update, the prior owned hostname is already included in previous_site.
+        # Refuse third-party hostname conflicts on the public HTTPS listener.
+        # The same hostname on the separate subscription port is not a conflict.
         for route in caddy.finding.get("routes", []):
+            if not route_uses_https(route):
+                continue
             if (
                 existing
                 and any(h.lower() == existing["domain"].lower() for h in route.get("hosts", []))
