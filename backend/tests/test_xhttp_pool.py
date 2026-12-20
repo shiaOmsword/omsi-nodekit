@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.agent.firewall import desired_rules, rule_spec
 from app.agent.tunnel_manager import routed_template
 from app.agent.tunnel_pool import pool_template
-from app.agent.xhttp_manager import XHTTPManager, render_managed_site, site_for
+from app.agent.xhttp_manager import XHTTPManager, render_managed_site, route_uses_https, site_for
 from app.entities.job_request import JobRequest
 from app.entities.network import XHTTPChange
 from tests.test_subscriptions import owned as owned
@@ -228,12 +228,53 @@ def test_private_xhttp_backend_generates_only_bridge_scoped_ufw(owned, monkeypat
     assert rule_spec(10080) not in rules
 
 
+@pytest.mark.parametrize(
+    ("listeners", "expected"),
+    [
+        ([":2096"], False),
+        (["0.0.0.0:2096", "[::]:443"], True),
+        ([":443"], True),
+        ([":80"], False),
+        ([], True),
+        (["unexpected"], True),
+    ],
+)
+def test_xhttp_conflict_listener_metadata(listeners, expected):
+    assert route_uses_https({"listen": listeners}) is expected
+
+
+@pytest.mark.parametrize("scenario", ["distinct", "same", "rename", "same-port", "foreign"])
 def test_xhttp_manager_creates_owned_site_and_inbound_without_touching_other_site(
-    owned, monkeypatch, capsys
+    owned, monkeypatch, capsys, scenario
 ):
     context = owned.context
     observed_rules = []
     from app.agent.firewall import FirewallTransaction
+    from app.agent.inbound_meta import public_inbound
+
+    domain = "vpn.example.com"
+    if scenario != "distinct":
+        manifest_path = owned.base / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        panel_port = 443 if scenario == "same-port" else 2096
+        manifest["node"]["caddy"]["https_port"] = panel_port
+        manifest_path.write_text(json.dumps(manifest))
+        context.node["caddy"].update(domain="old.example.com", https_port=panel_port)
+        for path in (owned.base / "Caddyfile.site", owned.shared):
+            path.write_text(
+                path.read_text().replace(
+                    "https://old.example.com:443", f"https://old.example.com:{panel_port}"
+                )
+            )
+        domain = "vpn.example.com" if scenario == "rename" else "old.example.com"
+        owned.inspector.report["caddy"][0]["routes"] = [
+            {"hosts": ["other.example.com"], "listen": [":443"]},
+            {"hosts": ["old.example.com"], "listen": [f":{panel_port}"]},
+        ]
+        if scenario == "foreign":
+            owned.inspector.report["caddy"][0]["routes"].append(
+                {"hosts": ["old.example.com"], "listen": [":443"]}
+            )
 
     monkeypatch.setattr(
         FirewallTransaction, "ensure", lambda self, rules: observed_rules.extend(rules)
@@ -242,7 +283,7 @@ def test_xhttp_manager_creates_owned_site_and_inbound_without_touching_other_sit
         "xhttp": {
             "operation": "create",
             "remark": "phone-xhttp",
-            "domain": "vpn.example.com",
+            "domain": domain,
             "port": 10080,
             "path": "/xhttp-ultra/",
             "mode": "auto",
@@ -262,6 +303,9 @@ def test_xhttp_manager_creates_owned_site_and_inbound_without_touching_other_sit
             return {"id": next_id}
         if path == "inbounds/get/2":
             return copy.deepcopy(items[2])
+        if path == "inbounds/update/2":
+            items[2] = copy.deepcopy(data)
+            return None
         if path == "inbounds/del/2":
             del items[2]
             return None
@@ -282,11 +326,37 @@ def test_xhttp_manager_creates_owned_site_and_inbound_without_touching_other_sit
         owned.operation.database,
         owned.inspector,
     )
+    if scenario in {"same-port", "foreign"}:
+        original = owned.shared.read_bytes()
+        with pytest.raises(RuntimeError, match="Caddy already routes"):
+            manager.apply(owned.base)
+        assert not items and not observed_rules
+        assert owned.shared.read_bytes() == original
+        return
+
     manager.apply(owned.base)
+    if scenario == "rename":
+        clients = copy.deepcopy(items[2]["settings"])
+        owned.inspector.report["caddy"][0]["routes"].append(
+            {"hosts": [domain], "listen": [":443"]}
+        )
+        context.payload["options"]["xhttp"].update(
+            operation="update",
+            id=2,
+            domain="old.example.com",
+            expected_fingerprint=public_inbound(items[2])["fingerprint"],
+        )
+        manager.apply(owned.base)
+        assert items[2]["settings"] == clients
+        assert "vpn.example.com" not in owned.shared.read_text()
+        domain = "old.example.com"
+
     assert len(items) == 1
     assert items[2]["listen"] == "127.0.0.1"
     assert "other.example.com" in owned.shared.read_text()
-    assert "vpn.example.com" in owned.shared.read_text()
+    assert f"{domain} {{" in owned.shared.read_text()
+    if scenario != "distinct":
+        assert "https://old.example.com:2096 {" in owned.shared.read_text()
     assert (owned.base / "xhttp-routes.json").is_file()
     assert list(owned.base.glob("before-xhttp-*.db"))
     assert rule_spec(443, scope="caddy") in observed_rules
