@@ -200,7 +200,9 @@ class HostMaintenanceTests(unittest.TestCase):
             self.manager.remove_tunnel(self.unit, finding["fingerprint"], manual=True)
         self.assertEqual(self.finding()["reason"], "active")
         self.props.update(ActiveState="inactive", MainPID="0")
-        self.runtime.write_text(json.dumps({"outbounds": [{"address": "localhost", "port": 15444}]}))
+        self.runtime.write_text(
+            json.dumps({"outbounds": [{"address": "localhost", "port": 15444}]})
+        )
         self.assertEqual(self.finding()["reason"], "xray_reference")
         self.assertTrue(self.path.exists())
         self.assertNotIn(["systemctl", "disable", "--now", self.unit], self.calls)

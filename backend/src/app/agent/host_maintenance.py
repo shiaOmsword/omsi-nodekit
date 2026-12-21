@@ -310,10 +310,7 @@ class HostMaintenance:
                 or (
                     ghost
                     and not (
-                        (
-                            props.get("LoadState") == "not-found"
-                            and not props.get("FragmentPath")
-                        )
+                        (props.get("LoadState") == "not-found" and not props.get("FragmentPath"))
                         or (
                             props.get("LoadState") == "loaded"
                             and props.get("FragmentPath") == str(path)
@@ -327,15 +324,12 @@ class HostMaintenance:
                 result["reason"] = "xray_unavailable"
             elif any(references_port(c, port) for c in configs for port in checked_ports):
                 result["reason"] = "xray_reference"
-            elif (
-                props.get("MainPID") != "0"
-                or (
-                    props.get("ActiveState") not in {"inactive", "failed"}
-                    and not (
-                        not ghost
-                        and props.get("ActiveState") == "activating"
-                        and props.get("SubState") == "auto-restart"
-                    )
+            elif props.get("MainPID") != "0" or (
+                props.get("ActiveState") not in {"inactive", "failed"}
+                and not (
+                    not ghost
+                    and props.get("ActiveState") == "activating"
+                    and props.get("SubState") == "auto-restart"
                 )
             ):
                 result["reason"] = "active"
