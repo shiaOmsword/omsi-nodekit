@@ -30,7 +30,7 @@ export interface BenchmarkReport {
   warnings: string[]; host_tcp: { out_segments: number; retrans_segments: number } | null;
 }
 export type HostMaintenanceRequest =
-  | { operation: 'remove_tunnel' | 'remove_temp_log'; target: string; expected_fingerprint: string }
+  | { operation: 'remove_tunnel' | 'remove_unowned_tunnel' | 'remove_temp_log'; target: string; expected_fingerprint: string }
   | { operation: 'vacuum_journal' };
 export interface JobOptions {
   host_maintenance?: HostMaintenanceRequest;

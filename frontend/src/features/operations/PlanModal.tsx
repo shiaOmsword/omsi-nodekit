@@ -26,6 +26,9 @@ export function PlanModal({
   const [tab, setTab] = useState<'steps' | 'files'>('steps');
   const [file, setFile] = useState('');
   const files = Object.keys(plan?.files || {});
+  const maintenance = plan?.options?.host_maintenance;
+  const manualTunnelRemoval = maintenance?.operation === 'remove_unowned_tunnel';
+  const maintenanceTarget = maintenance && 'target' in maintenance ? maintenance.target : '';
   return (
     <Modal
       title={(plan?.options?.inbound?.operation === 'delete' ? 'Удаление inbound' : actionLabels[action].title) + ': план'}
@@ -42,14 +45,14 @@ export function PlanModal({
             Обновить план
           </Button>
           <Button
-            className={plan?.options?.inbound?.operation === 'delete' ? 'danger-button' : ''}
+            className={plan?.options?.inbound?.operation === 'delete' || manualTunnelRemoval ? 'danger-button' : ''}
             variant="primary"
             onClick={onLaunch}
             disabled={!plan}
             loading={busy}
             icon={<Play size={16} />}
           >
-            {plan?.options?.inbound?.operation === 'delete' ? 'Удалить inbound' : plan?.options?.subscription_maintenance?.mode === 'clear_server_cache' ? 'Перезапустить 3x-ui' : action === 'tunnel_control' ? (plan?.options?.tunnel_control?.operation === 'disable' ? 'Выключить туннели' : 'Включить туннели') : action === 'xray' ? 'Сохранить в Xray' : action === 'tunnel_route' ? 'Применить маршруты' : action === 'tls_renew' ? 'Продлить сейчас' : action === 'tunnel_tls' ? 'Применить SSH-TLS' : action === 'tunnel_restart' ? 'Перезапустить туннели' : 'Запустить операцию'}
+            {manualTunnelRemoval ? 'Подтвердить удаление' : plan?.options?.inbound?.operation === 'delete' ? 'Удалить inbound' : plan?.options?.subscription_maintenance?.mode === 'clear_server_cache' ? 'Перезапустить 3x-ui' : action === 'tunnel_control' ? (plan?.options?.tunnel_control?.operation === 'disable' ? 'Выключить туннели' : 'Включить туннели') : action === 'xray' ? 'Сохранить в Xray' : action === 'tunnel_route' ? 'Применить маршруты' : action === 'tls_renew' ? 'Продлить сейчас' : action === 'tunnel_tls' ? 'Применить SSH-TLS' : action === 'tunnel_restart' ? 'Перезапустить туннели' : 'Запустить операцию'}
           </Button>
         </>
       }
@@ -133,12 +136,13 @@ export function PlanModal({
             </p>}
             {action === 'xhttp' && <p className="feature-hint">Изменяется только управляемый XHTTP inbound и принадлежащие Nodekit маршруты Caddy. Backend остаётся приватным, UFW ограничивается сетью Caddy. У других сайтов Caddy и контейнеров Docker ничего не меняется. Для корректной подписки отдельно проверь Hosts override.</p>}
             {action === 'tunnel_setup' && <p className="feature-hint">Туннели: {plan.options?.tunnel_setup?.names.join(', ')}. Образец для новых выходов: {plan.options?.tunnel_setup?.outbound_tag}. {plan.options?.tunnel_setup?.balancer_tag ? `Балансировщик: ${plan.options.tunnel_setup.balancer_tag}; fallback: ${plan.options.tunnel_setup.fallback_tag}.` : 'Балансировщик создаётся отдельным шагом.'} Существующие маршруты сохраняются. При создании ресурсов Xray перезапустится.</p>}
+            {manualTunnelRemoval && <p className="report-warning">Владение Nodekit не подтверждено. Вы подтверждаете ручное удаление службы {maintenanceTarget} или её оставшейся записи. Перед удалением будут повторно проверены состояние, YAML и обе конфигурации Xray.</p>}
             {action === 'host_maintenance' && <p className="feature-hint">
               {plan.options?.host_maintenance?.operation === 'vacuum_journal'
                 ? 'Удаляются архивные системные журналы старше 30 дней для ВСЕХ служб VPS, включая старые записи входа. Активные журналы не ротируются и не обнуляются.'
-                : plan.options?.host_maintenance?.operation === 'remove_tunnel'
-                  ? 'Выбранная служба: ' + plan.options.host_maintenance.target + '. Повторная проверка YAML, manifest, systemd и Xray обязательна; панель и ключи не меняются.'
-                  : 'Удаляется только выбранный старый приватный диагностический лог: ' + (plan.options?.host_maintenance?.target || '')}
+                : (plan.options?.host_maintenance?.operation === 'remove_tunnel' || manualTunnelRemoval)
+                  ? 'Выбранная служба: ' + maintenanceTarget + '. Повторная проверка YAML, manifest, systemd и Xray обязательна; панель и ключи не меняются.'
+                  : 'Удаляется только выбранный старый приватный диагностический лог: ' + maintenanceTarget}
             </p>}
             {action === 'tunnel_control' && <p className="feature-hint">{plan.options?.tunnel_control?.operation === 'disable' ? 'Выключение' : 'Включение'}: {plan.options?.tunnel_control?.names.join(', ')}. Меняются служба и автозапуск. Выключение прервёт текущие соединения; балансировщик использует оставшиеся выходы или свой fallback.</p>}
             {action === 'xray' && plan.options?.xray?.operation === 'balancer' && <p className="feature-hint">Создать {plan.options.xray.tag}: roundRobin, участники {plan.options.xray.members.join(', ')}, fallback {plan.options.xray.fallback_tag}. При direct трафик после отказа всех участников может выходить через эту VPS. Маршруты inbound сохраняются; Xray перезапустится.</p>}

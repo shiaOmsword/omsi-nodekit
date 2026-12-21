@@ -34,3 +34,19 @@ test('missing reports require discovery and blocked unit offers no enabled delet
   assert.match(html, /Локальный порт используется Xray/);
   assert.match(html, /disabled=""/);
 });
+
+test('manual SSH unit and missing-unit metadata have explicit enabled cleanup actions', () => {
+  const html = render({ ...report, services: [
+    { ...service, unit: 'manual-ssh.service', owned: false, reason: 'manual_removable', active_state: 'inactive', sub_state: 'dead' },
+    { ...service, unit: 'missing-ssh.service', owned: false, reason: 'stale_manifest', active_state: 'inactive', sub_state: 'dead' },
+  ] });
+  const rows = [...html.matchAll(/<tr[^>]*>[^]*?<\/tr>/g)].map(match => match[0]);
+  const manual = rows.find(row => row.includes('manual-ssh.service'));
+  const missing = rows.find(row => row.includes('missing-ssh.service'));
+  assert.ok(manual && missing);
+  assert.match(manual, /Ручная или изменённая служба/);
+  assert.match(missing, /Unit отсутствует/);
+  assert.match(missing, /Очистить/);
+  assert.doesNotMatch(manual, /disabled=""/);
+  assert.doesNotMatch(missing, /disabled=""/);
+});

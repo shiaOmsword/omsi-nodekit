@@ -6,7 +6,9 @@ import { errorLabels } from './TunnelHistoryPanel';
 
 const reasons: Record<string, string> = {
   configured: 'Есть в YAML — сначала исключи из настроек',
-  unowned: 'Не подтверждено владение Nodekit',
+  unowned: 'Не удалось распознать безопасный SSH-forward',
+  manual_removable: 'Ручная или изменённая служба — можно удалить',
+  stale_manifest: 'Unit отсутствует — можно очистить запись',
   unit_drift: 'Unit изменён, есть зависимости или drop-in',
   xray_unavailable: 'Не удалось прочитать обе конфигурации Xray',
   xray_reference: 'Локальный порт используется Xray',
@@ -42,17 +44,18 @@ export function HostMaintenancePanel({ report, observedAt, configured, locked, o
           </tr></thead><tbody>
             {services.map(s => { const history = histories.find(h => h.unit === s.unit)?.history;
               const day = history?.windows.find(w => w.hours === 24);
+              const manual = ['manual_removable', 'stale_manifest'].includes(s.reason);
               return <tr key={s.unit}>
               <td><code>{s.unit}</code></td><td>{s.local_port ?? '—'}</td>
               <td>{s.active_state} / {s.sub_state} · {s.enabled_state}<br />{s.result}</td>
               <td>{day ? day.restarts + ' / ' + day.errors + (day.partial ? ' (неполно)' : '') : '—'}</td>
               <td>{reasons[s.reason] || s.reason}</td>
-              <td><Button small disabled={locked || !s.fingerprint || s.reason !== 'removable'}
-                onClick={() => s.fingerprint && onPreview({ operation: 'remove_tunnel', target: s.unit, expected_fingerprint: s.fingerprint })}>Удалить</Button></td>
+              <td><Button small className="maintenance-delete" disabled={locked || !s.fingerprint || (!manual && s.reason !== 'removable')}
+                onClick={() => s.fingerprint && onPreview({ operation: manual ? 'remove_unowned_tunnel' : 'remove_tunnel', target: s.unit, expected_fingerprint: s.fingerprint })}>{s.reason === 'stale_manifest' ? 'Очистить' : 'Удалить'}</Button></td>
             </tr>; })}
           </tbody></table></div>
           {!services.length && <p>Дополнительные SSH-службы не обнаружены в прочитанной области.</p>}
-          <p className="feature-hint">Работающие, изменённые, неизвестные и используемые Xray службы защищены. Удаление выключает автозапуск и убирает только подтверждённый unit и устаревшие метаданные, включая общий пул, если он целиком удалён из YAML и Xray.</p>
+          <p className="feature-hint">Неработающие SSH-службы можно удалять вручную даже без подтверждения владения Nodekit. Если unit уже отсутствует, можно очистить оставшуюся запись. Активные службы, ссылки из YAML/Xray, неизвестные форматы и используемые пулы защищены.</p>
         </div>
         <div className="report-section">
           <h3>Последние события SSH-туннелей</h3>
