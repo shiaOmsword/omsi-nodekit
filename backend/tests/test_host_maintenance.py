@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -49,7 +50,7 @@ class HostMaintenanceTests(unittest.TestCase):
         self.runtime = root / "config.json"
         self.runtime.write_text(json.dumps(self.config))
         self.db = root / "x-ui.db"
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE settings (key TEXT, value TEXT)")
             db.execute(
                 "INSERT INTO settings VALUES ('xrayTemplateConfig', ?)", (json.dumps(self.config),)
@@ -127,7 +128,7 @@ class HostMaintenanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.manager.remove_tunnel(self.unit, finding["fingerprint"])
         self.runtime.write_text(json.dumps(self.config))
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE settings SET value=?", (json.dumps(config),))
         self.assertEqual(self.finding()["reason"], "xray_reference")
         self.assertTrue(self.path.exists())
