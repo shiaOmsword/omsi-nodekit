@@ -148,7 +148,69 @@ class HostMaintenanceTests(unittest.TestCase):
             "xray_unavailable",
         )
         self.path.write_bytes(self.unit_raw + b"\n# custom")
-        self.assertEqual(self.finding()["reason"], "unowned")
+        self.assertEqual(self.finding()["reason"], "manual_removable")
+
+    def test_manual_unit_without_manifest_can_be_removed_only_explicitly(self):
+        self.manifest.unlink()
+        self.path.write_text(
+            "[Service]\nExecStart=/usr/bin/autossh -M 0 -NT -L15443:localhost:443 user@host\n"
+        )
+        self.props.update(ActiveState="inactive", SubState="dead")
+        finding = self.manager.finding(self.unit, {}, self.manager.configurations())
+        self.assertEqual(finding["reason"], "manual_removable")
+        self.assertFalse(finding["owned"])
+        with self.assertRaises(ValueError):
+            self.manager.remove_tunnel(self.unit, finding["fingerprint"])
+        self.manager.remove_tunnel(self.unit, finding["fingerprint"], manual=True)
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.manifest.exists())
+        self.assertIn(["systemctl", "disable", "--now", self.unit], self.calls)
+
+    def test_missing_unit_cleans_only_stale_metadata(self):
+        self.path.unlink()
+        self.props.update(
+            LoadState="not-found",
+            FragmentPath="",
+            ActiveState="inactive",
+            SubState="dead",
+            UnitFileState="",
+            Result="success",
+        )
+        record = self.base / "tunnel-old.json"
+        record.write_text(json.dumps({"outbound": {"tag": "ssh-test-old"}}))
+        finding = self.finding()
+        self.assertEqual(finding["reason"], "stale_manifest")
+        self.assertEqual(finding["local_port"], 15443)
+        self.manager.remove_tunnel(self.unit, finding["fingerprint"], manual=True)
+        self.assertFalse(self.path.exists())
+        self.assertFalse(record.exists())
+        self.assertEqual(json.loads(self.manifest.read_text())["node"]["tunnels"], [])
+        self.assertNotIn(["systemctl", "disable", "--now", self.unit], self.calls)
+
+    def test_manual_unit_remains_protected_if_active_or_referenced(self):
+        self.path.write_text(
+            "[Service]\nExecStart=/usr/bin/ssh -NT -L 15443:localhost:443 "
+            "-L15444:localhost:80 user@host\n"
+        )
+        self.props.update(ActiveState="inactive", SubState="dead")
+        finding = self.finding()
+        self.assertEqual(finding["reason"], "manual_removable")
+        self.props.update(ActiveState="active", MainPID="99")
+        with self.assertRaises(ValueError):
+            self.manager.remove_tunnel(self.unit, finding["fingerprint"], manual=True)
+        self.assertEqual(self.finding()["reason"], "active")
+        self.props.update(ActiveState="inactive", MainPID="0")
+        self.runtime.write_text(json.dumps({"outbounds": [{"address": "localhost", "port": 15444}]}))
+        self.assertEqual(self.finding()["reason"], "xray_reference")
+        self.assertTrue(self.path.exists())
+        self.assertNotIn(["systemctl", "disable", "--now", self.unit], self.calls)
+
+    def test_unrecognized_unit_is_not_a_manual_tunnel(self):
+        self.path.write_text("[Service]\nExecStart=/usr/sbin/sshd -D\n")
+        self.props.update(ActiveState="inactive", SubState="dead")
+        finding = self.finding()
+        self.assertEqual(finding["reason"], "unowned")
+        self.assertIsNone(finding["fingerprint"])
 
     def test_shared_pool_is_protected_until_fully_retired(self):
         pool = self.base / "pool-exit.json"
@@ -165,7 +227,7 @@ class HostMaintenanceTests(unittest.TestCase):
                 }
             )
         )
-        self.node["tunnels"] = [{**self.tunnel, "name": "other"}]
+        self.node["tunnels"] = [{**self.tunnel, "name": "other", "local_port": 15444}]
         self.assertEqual(self.finding()["reason"], "metadata_conflict")
         self.node["tunnels"] = []
         finding = self.finding()

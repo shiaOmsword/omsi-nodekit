@@ -51,30 +51,58 @@ def read_private(path, maximum):
     return path.read_bytes()
 
 
-def forwarding_port(raw, ssh_binary):
-    """Recognize only straightforward local SSH forward units, not arbitrary scripts."""
+def forwarding_ports(raw, ssh_binary):
+    """Recognize explicit loopback forwards in a direct SSH/autossh service."""
     commands = [
-        line.removeprefix("ExecStart=")
-        for line in raw.decode().splitlines()
-        if line.startswith("ExecStart=")
+        line.strip().removeprefix("ExecStart=").strip()
+        for line in raw.decode().replace("\\\n", " ").splitlines()
+        if line.strip().startswith("ExecStart=")
     ]
     if len(commands) != 1:
-        return None
+        return []
     args = shlex.split(commands[0])
     if (
         not args
-        or Path(args[0]).name not in {Path(ssh_binary).name, "ssh", "autossh"}
+        or args[0]
+        not in {
+            ssh_binary,
+            "ssh",
+            "/usr/bin/ssh",
+            "/bin/ssh",
+            "autossh",
+            "/usr/bin/autossh",
+            "/bin/autossh",
+            "/usr/local/bin/autossh",
+        }
         or not any(a in {"-N", "-NT", "-TN"} for a in args)
-        or args.count("-L") != 1
-        or args.index("-L") + 1 >= len(args)
+        or any(
+            arg.startswith(("-R", "-D", "-W"))
+            or re.match(
+                r"(?:-o)?(?:localforward|remoteforward|dynamicforward)(?:[= ]|$)", arg, re.I
+            )
+            for arg in args[1:]
+        )
     ):
-        return None
-    match = re.fullmatch(
-        r"127\.0\.0\.1:(\d{1,5}):127\.0\.0\.1:(\d{1,5})", args[args.index("-L") + 1]
-    )
-    if not match or not all(1 <= int(p) <= 65535 for p in match.groups()):
-        return None
-    return int(match[1])
+        return []
+    ports = []
+    for i, arg in enumerate(args[1:], 1):
+        if not arg.startswith("-L"):
+            continue
+        endpoint = arg[2:] or (args[i + 1] if i + 1 < len(args) else "")
+        match = re.fullmatch(
+            r"(?:(?:127\.0\.0\.1|localhost|\[::1\]):)?(\d{1,5}):"
+            r"(?:[^:\s]+|\[[^\]]+\]):(\d{1,5})",
+            endpoint,
+        )
+        if not match or not all(1 <= int(p) <= 65535 for p in match.groups()):
+            return []
+        ports.append(int(match[1]))
+    return sorted(set(ports))
+
+
+def forwarding_port(raw, ssh_binary):
+    ports = forwarding_ports(raw, ssh_binary)
+    return ports[0] if ports else None
 
 
 class HostMaintenance:
@@ -108,6 +136,14 @@ class HostMaintenance:
             raise ValueError()
         return raw, document, tunnels
 
+    def optional_manifest(self):
+        path = self.base / "manifest.json"
+        if self.base.is_symlink():
+            raise ValueError()
+        if not path.exists() and not path.is_symlink():
+            return None, None, {}
+        return self.manifest()
+
     def configurations(self):
         """Never mutate Xray, and never infer no references from an unreadable panel."""
         if (
@@ -137,8 +173,19 @@ class HostMaintenance:
     def properties(self, unit):
         if not UNIT.fullmatch(unit):
             raise ValueError()
-        raw = self.command(["systemctl", "show", "--no-pager", "--property=" + PROPERTIES, unit])
-        return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+        result = self.context.runner.completed(
+            ["systemctl", "show", "--no-pager", "--property=" + PROPERTIES, unit],
+            timeout=min(10, self.context.policy["command_timeout"]),
+        )
+        if len(result.stdout.encode()) > self.maximum:
+            raise RuntimeError()
+        props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        # systemctl show can return a nonzero status for a missing unit.
+        if result.returncode and not (
+            result.returncode in {1, 4} and props.get("LoadState") == "not-found"
+        ):
+            raise RuntimeError()
+        return props
 
     def metadata(self, name, configs):
         """Return only provably stale ownership files, including wholly retired pools."""
@@ -220,8 +267,9 @@ class HostMaintenance:
             "fingerprint": None,
         }
         try:
-            raw = read_private(path, self.maximum)
-            result["local_port"] = forwarding_port(raw, self.context.policy["remote_ssh_binary"])
+            missing = not path.exists() and not path.is_symlink()
+            raw = None if missing else read_private(path, self.maximum)
+            ports = forwarding_ports(raw, self.context.policy["remote_ssh_binary"]) if raw else []
             if old and NAME.fullmatch(name):
                 expected = render_tunnel_unit(
                     self.context.node["id"],
@@ -230,41 +278,84 @@ class HostMaintenance:
                     self.context.payload["runtime"]["tunnel_ssh"],
                 )
                 result["owned"] = raw == expected.encode()
-            if result["configured"]:
+                old_port = old["local_port"]
+                if not isinstance(old_port, int) or not 1 <= old_port <= 65535:
+                    raise ValueError()
+            else:
+                old_port = None
+            if ports or old_port:
+                result["local_port"] = ports[0] if ports else old_port
+            checked_ports = set(ports) | ({old_port} if old_port else set())
+            ghost = missing and old_port is not None
+            if result["configured"] or any(
+                t["local_port"] in checked_ports for t in self.context.node["tunnels"]
+            ):
                 result["reason"] = "configured"
-            elif not result["owned"]:
+            elif not (ports or ghost):
                 result["reason"] = "unowned"
             elif (
-                not result["local_port"]
-                or self.units.is_symlink()
-                or props.get("FragmentPath") != str(path)
-                or props.get("LoadState") != "loaded"
+                self.units.is_symlink()
                 or props.get("DropInPaths")
-                or props.get("NeedDaemonReload") != "no"
-                or props.get("UnitFileState") not in {"enabled", "disabled"}
                 or props.get("RequiredBy")
                 or props.get("BoundBy")
+                or (
+                    not ghost
+                    and (
+                        props.get("FragmentPath") != str(path)
+                        or props.get("LoadState") != "loaded"
+                        or props.get("NeedDaemonReload") != "no"
+                        or props.get("UnitFileState") not in {"enabled", "disabled", "static"}
+                    )
+                )
+                or (
+                    ghost
+                    and not (
+                        (
+                            props.get("LoadState") == "not-found"
+                            and not props.get("FragmentPath")
+                        )
+                        or (
+                            props.get("LoadState") == "loaded"
+                            and props.get("FragmentPath") == str(path)
+                            and props.get("NeedDaemonReload") == "yes"
+                        )
+                    )
+                )
             ):
                 result["reason"] = "unit_drift"
             elif configs is None:
                 result["reason"] = "xray_unavailable"
-            elif any(references_port(c, result["local_port"]) for c in configs):
+            elif any(references_port(c, port) for c in configs for port in checked_ports):
                 result["reason"] = "xray_reference"
-            elif props.get("ActiveState") not in {"inactive", "failed"} and not (
-                props.get("ActiveState") == "activating" and props.get("SubState") == "auto-restart"
+            elif (
+                props.get("MainPID") != "0"
+                or (
+                    props.get("ActiveState") not in {"inactive", "failed"}
+                    and not (
+                        not ghost
+                        and props.get("ActiveState") == "activating"
+                        and props.get("SubState") == "auto-restart"
+                    )
+                )
             ):
                 result["reason"] = "active"
             else:
                 result["reason"] = "metadata_conflict"
-                record = self.metadata(name, configs)
-                manifest_raw, _, _ = self.manifest()
-                result["reason"] = "removable"
+                record = self.metadata(name, configs) if old else {}
+                manifest_raw, _, _ = self.optional_manifest()
+                result["reason"] = (
+                    "stale_manifest"
+                    if ghost
+                    else "removable"
+                    if result["owned"]
+                    else "manual_removable"
+                )
                 result["fingerprint"] = digest(
-                    raw.hex(),
-                    manifest_raw.hex(),
+                    raw.hex() if raw is not None else None,
+                    manifest_raw.hex() if manifest_raw is not None else None,
                     {p.name: data.hex() for p, data in record.items()},
                     configs,
-                    props.get("UnitFileState"),
+                    {k: v for k, v in props.items() if k != "NRestarts"},
                 )
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RuntimeError):
             pass
@@ -428,57 +519,80 @@ class HostMaintenance:
             "journal_usage": usage,
         }
 
-    def remove_tunnel(self, unit, expected):
-        if not UNIT.fullmatch(unit) or not unit.startswith(self.prefix):
+    def remove_tunnel(self, unit, expected, *, manual=False):
+        if not UNIT.fullmatch(unit) or (not manual and not unit.startswith(self.prefix)):
             raise ValueError()
-        raw, manifest, saved = self.manifest()
+        raw, manifest, saved = self.optional_manifest()
         configs = self.configurations()
         finding = self.finding(unit, saved, configs)
-        if finding["reason"] != "removable" or finding["fingerprint"] != expected:
+        allowed = {"manual_removable", "stale_manifest"} if manual else {"removable"}
+        if finding["reason"] not in allowed or finding["fingerprint"] != expected:
             raise ValueError()
         name = finding["name"]
         path = self.units / unit
-        unit_raw = read_private(path, self.maximum)
-        record = self.metadata(name, configs)
+        ghost = finding["reason"] == "stale_manifest"
+        unit_raw = None if ghost else read_private(path, self.maximum)
+        unit_mode = None if ghost else stat.S_IMODE(path.stat().st_mode)
+        old = unit == self.context.unit(name) and name in saved
+        record = self.metadata(name, configs) if old else {}
         manifest_path = self.base / "manifest.json"
         enabled = finding["enabled_state"] == "enabled"
+        removed = False
+        written = None
         # Stop the restart loop before removing the file. Never touch 3x-ui.
         try:
-            self.command(["systemctl", "disable", "--now", unit])
+            if not ghost:
+                self.command(["systemctl", "disable", "--now", unit])
             props = self.properties(unit)
             if props.get("ActiveState") == "failed" and props.get("MainPID") == "0":
                 self.command(["systemctl", "reset-failed", unit])
                 props = self.properties(unit)
-            if (
-                props.get("ActiveState") != "inactive"
-                or read_private(path, self.maximum) != unit_raw
+            if props.get("MainPID") != "0" or props.get("ActiveState") != "inactive":
+                raise ValueError()
+            if ghost:
+                if path.exists() or path.is_symlink():
+                    raise ValueError()
+            elif (
+                read_private(path, self.maximum) != unit_raw
+                or props.get("FragmentPath") != str(path)
+                or props.get("DropInPaths")
+                or props.get("RequiredBy")
+                or props.get("BoundBy")
             ):
                 raise ValueError()
-            if self.manifest()[0] != raw or self.configurations() != configs:
+            if self.optional_manifest()[0] != raw or self.configurations() != configs:
                 raise ValueError()
-            if self.metadata(name, configs) != record:
+            if old and self.metadata(name, configs) != record:
                 raise ValueError()
-            path.unlink()
+            if not ghost:
+                path.unlink()
+                removed = True
             self.command(["systemctl", "daemon-reload"])
-            manifest["node"]["tunnels"] = [
-                t for t in manifest["node"]["tunnels"] if t["name"] != name
-            ]
-            private_write(manifest_path, json.dumps(manifest, indent=2).encode())
+            if ghost:
+                props = self.properties(unit)
+                if props.get("LoadState") != "not-found" or props.get("FragmentPath"):
+                    raise ValueError()
+            if old:
+                manifest["node"]["tunnels"] = [
+                    t for t in manifest["node"]["tunnels"] if t["name"] != name
+                ]
+                written = json.dumps(manifest, indent=2).encode()
+                private_write(manifest_path, written)
             for record_path in record:
                 record_path.unlink()
         except Exception:
             # Restore only files we removed or still own; do not overwrite concurrent edits.
             try:
-                if not path.exists() and not path.is_symlink():
+                if removed and not path.exists() and not path.is_symlink():
                     private_write(path, unit_raw)
-                    path.chmod(0o644)
+                    path.chmod(unit_mode)
                 for record_path, record_raw in record.items():
                     if not record_path.exists() and not record_path.is_symlink():
                         private_write(record_path, record_raw)
-                if self.manifest()[0] == json.dumps(manifest, indent=2).encode():
+                if written is not None and self.optional_manifest()[0] == written:
                     private_write(manifest_path, raw)
                 self.command(["systemctl", "daemon-reload"])
-                if enabled and read_private(path, self.maximum) == unit_raw:
+                if not ghost and enabled and read_private(path, self.maximum) == unit_raw:
                     self.command(["systemctl", "enable", unit])
                 # Do not restart a known-failing loop on rollback.
             except Exception:
@@ -489,8 +603,12 @@ class HostMaintenance:
         request = self.context.payload["options"]["host_maintenance"]
         try:
             operation = request["operation"]
-            if operation == "remove_tunnel":
-                self.remove_tunnel(request["target"], request["expected_fingerprint"])
+            if operation in {"remove_tunnel", "remove_unowned_tunnel"}:
+                self.remove_tunnel(
+                    request["target"],
+                    request["expected_fingerprint"],
+                    manual=operation == "remove_unowned_tunnel",
+                )
             elif operation == "remove_temp_log":
                 item = next((i for i in self.temp_logs() if i["name"] == request["target"]), None)
                 if not item or item["fingerprint"] != request["expected_fingerprint"]:
