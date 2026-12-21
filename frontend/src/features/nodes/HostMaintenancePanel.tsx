@@ -12,7 +12,8 @@ const reasons: Record<string, string> = {
   unit_drift: 'Unit изменён, есть зависимости или drop-in',
   xray_unavailable: 'Не удалось прочитать обе конфигурации Xray',
   xray_reference: 'Локальный порт используется Xray',
-  active: 'Активная служба — удаление заблокировано',
+  running_removable: 'Служба запущена или перезапускается — можно остановить и удалить',
+  active: 'Не удалось подтвердить состояние службы — обнови инвентаризацию',
   metadata_conflict: 'Общий пул или конфликт метаданных',
   removable: 'Осиротевшая служба — можно удалить',
 };
@@ -44,18 +45,20 @@ export function HostMaintenancePanel({ report, observedAt, configured, locked, o
           </tr></thead><tbody>
             {services.map(s => { const history = histories.find(h => h.unit === s.unit)?.history;
               const day = history?.windows.find(w => w.hours === 24);
-              const manual = ['manual_removable', 'stale_manifest'].includes(s.reason);
+              const ghost = s.reason === 'stale_manifest';
+              const running = s.reason === 'running_removable';
+              const removable = ghost || running || ['removable', 'manual_removable'].includes(s.reason);
               return <tr key={s.unit}>
-              <td><code>{s.unit}</code></td><td>{s.local_port ?? '—'}</td>
+              <td><code>{s.unit}</code></td><td><code>{s.local_port ?? '—'}</code></td>
               <td>{s.active_state} / {s.sub_state} · {s.enabled_state}<br />{s.result}</td>
               <td>{day ? day.restarts + ' / ' + day.errors + (day.partial ? ' (неполно)' : '') : '—'}</td>
               <td>{reasons[s.reason] || s.reason}</td>
-              <td><Button small className="maintenance-delete" disabled={locked || !s.fingerprint || (!manual && s.reason !== 'removable')}
-                onClick={() => s.fingerprint && onPreview({ operation: manual ? 'remove_unowned_tunnel' : 'remove_tunnel', target: s.unit, expected_fingerprint: s.fingerprint })}>{s.reason === 'stale_manifest' ? 'Очистить' : 'Удалить'}</Button></td>
+              <td><Button small className="maintenance-delete" disabled={locked || !s.fingerprint || !removable}
+                onClick={() => s.fingerprint && onPreview({ operation: ghost ? 'remove_unowned_tunnel' : 'stop_remove_tunnel', target: s.unit, expected_fingerprint: s.fingerprint })}>{ghost ? 'Очистить' : running ? 'Остановить и удалить' : 'Удалить'}</Button></td>
             </tr>; })}
           </tbody></table></div>
           {!services.length && <p>Дополнительные SSH-службы не обнаружены в прочитанной области.</p>}
-          <p className="feature-hint">Неработающие SSH-службы можно удалять вручную даже без подтверждения владения Nodekit. Если unit уже отсутствует, можно очистить оставшуюся запись. Активные службы, ссылки из YAML/Xray, неизвестные форматы и используемые пулы защищены.</p>
+          <p className="feature-hint">SSH-службы без ссылок в YAML/Xray можно остановить и удалить вручную, даже если systemd показывает active или auto-restart и владение Nodekit не подтверждено. Это прервёт соединения через выбранную службу. Если unit уже отсутствует, можно очистить запись. Неизвестные форматы и используемые пулы защищены.</p>
         </div>
         <div className="report-section">
           <h3>Последние события SSH-туннелей</h3>

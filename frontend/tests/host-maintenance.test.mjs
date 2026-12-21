@@ -5,8 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { compiled } from './helpers/compiled.mjs';
 
 const { HostMaintenancePanel } = compiled('features/nodes/HostMaintenancePanel.js');
+const { PlanModal } = compiled('features/operations/PlanModal.js');
 const service = { unit: 'omsi-test-old.service', name: 'old', configured: false, owned: true,
-  active_state: 'activating', sub_state: 'auto-restart', enabled_state: 'enabled', result: 'exit-code',
+  active_state: 'inactive', sub_state: 'dead', enabled_state: 'enabled', result: 'exit-code',
   local_port: 15443, reason: 'removable', fingerprint: 'a'.repeat(64),
   history: { status: 'partial', n_restarts: 51, windows: [{ hours: 24, restarts: 5, errors: 4, partial: true }],
     recent_events: [{ at: '2026-12-20T12:00:00Z', kind: 'timeout' }] } };
@@ -49,4 +50,31 @@ test('manual SSH unit and missing-unit metadata have explicit enabled cleanup ac
   assert.match(missing, /Очистить/);
   assert.doesNotMatch(manual, /disabled=""/);
   assert.doesNotMatch(missing, /disabled=""/);
+});
+
+test('active or restarting orphan has an explicit stop-and-remove action', () => {
+  const running = { ...service, reason: 'running_removable', active_state: 'active', sub_state: 'running' };
+  const html = render({ ...report, services: [running] });
+  const row = [...html.matchAll(/<tr[^>]*>[^]*?<\/tr>/g)].map(match => match[0]).find(row => row.includes(service.unit));
+  assert.ok(row);
+  assert.match(row, /Остановить и удалить/);
+  assert.doesNotMatch(row, /disabled=""/);
+  const blocked = render({ ...report, services: [{ ...running, reason: 'xray_reference', fingerprint: null }] });
+  const blockedRow = [...blocked.matchAll(/<tr[^>]*>[^]*?<\/tr>/g)].map(match => match[0]).find(row => row.includes(service.unit));
+  assert.match(blockedRow, /disabled=""/);
+});
+
+test('stop-and-remove plan explicitly warns about current connections', () => {
+  const html = renderToStaticMarkup(React.createElement(PlanModal, {
+    record: { name: 'Test' }, action: 'host_maintenance', busy: false, error: '',
+    plan: { remote_dir: '/opt/nodekit/test', files: {}, steps: [], options: {
+      host_maintenance: { operation: 'stop_remove_tunnel', target: service.unit, expected_fingerprint: service.fingerprint },
+    } },
+    onClose() {}, onReload() {}, onLaunch() {},
+  }));
+  assert.match(html, /Остановить и удалить/);
+  assert.match(html, /может прервать соединения/);
+  assert.match(html, /автозапуск отключён/);
+  assert.match(html, /omsi-test-old.service/);
+  assert.match(html, /danger-button/);
 });
