@@ -137,9 +137,7 @@ class HostMaintenance:
     def properties(self, unit):
         if not UNIT.fullmatch(unit):
             raise ValueError()
-        raw = self.command(
-            ["systemctl", "show", "--no-pager", "--property=" + PROPERTIES, unit]
-        )
+        raw = self.command(["systemctl", "show", "--no-pager", "--property=" + PROPERTIES, unit])
         return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
 
     def metadata(self, name, configs):
@@ -253,8 +251,7 @@ class HostMaintenance:
             elif any(references_port(c, result["local_port"]) for c in configs):
                 result["reason"] = "xray_reference"
             elif props.get("ActiveState") not in {"inactive", "failed"} and not (
-                props.get("ActiveState") == "activating"
-                and props.get("SubState") == "auto-restart"
+                props.get("ActiveState") == "activating" and props.get("SubState") == "auto-restart"
             ):
                 result["reason"] = "active"
             else:
@@ -334,8 +331,10 @@ class HostMaintenance:
                 timeout=min(10, self.context.policy["command_timeout"]),
             )
             raw = result.stdout
-            if result.returncode or len(raw.encode()) > self.maximum or (
-                result.stderr.strip() and not raw.strip()
+            if (
+                result.returncode
+                or len(raw.encode()) > self.maximum
+                or (result.stderr.strip() and not raw.strip())
             ):
                 raise RuntimeError()
         except RuntimeError:
@@ -493,9 +492,7 @@ class HostMaintenance:
             if operation == "remove_tunnel":
                 self.remove_tunnel(request["target"], request["expected_fingerprint"])
             elif operation == "remove_temp_log":
-                item = next(
-                    (i for i in self.temp_logs() if i["name"] == request["target"]), None
-                )
+                item = next((i for i in self.temp_logs() if i["name"] == request["target"]), None)
                 if not item or item["fingerprint"] != request["expected_fingerprint"]:
                     raise ValueError()
                 (self.temporary / item["name"]).unlink()

@@ -121,9 +121,7 @@ class HostMaintenanceTests(unittest.TestCase):
 
     def test_reference_in_runtime_or_saved_config_blocks_removal(self):
         finding = self.finding()
-        config = {
-            "outbounds": [{"settings": {"vnext": [{"address": "127.0.0.1", "port": 15443}]}}]
-        }
+        config = {"outbounds": [{"settings": {"vnext": [{"address": "127.0.0.1", "port": 15443}]}}]}
         self.runtime.write_text(json.dumps(config))
         self.assertEqual(self.finding()["reason"], "xray_reference")
         with self.assertRaises(ValueError):
