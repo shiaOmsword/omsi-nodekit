@@ -8,7 +8,8 @@ const periods = [
   { hours: 720, label: '30 дней' },
 ] as const;
 
-const errorLabels: Record<string, string> = {
+export const errorLabels: Record<string, string> = {
+  restart: "Запланирован автоматический перезапуск",
   timeout: 'Таймаут подключения / keepalive',
   refused: 'Соединение отклонено',
   disconnected: 'Соединение разорвано',

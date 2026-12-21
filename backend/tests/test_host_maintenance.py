@@ -51,7 +51,9 @@ class HostMaintenanceTests(unittest.TestCase):
         self.db = root / "x-ui.db"
         with sqlite3.connect(self.db) as db:
             db.execute("CREATE TABLE settings (key TEXT, value TEXT)")
-            db.execute("INSERT INTO settings VALUES ('xrayTemplateConfig', ?)", (json.dumps(self.config),))
+            db.execute(
+                "INSERT INTO settings VALUES ('xrayTemplateConfig', ?)", (json.dumps(self.config),)
+            )
         self.props = {
             "LoadState": "loaded",
             "ActiveState": "activating",
@@ -81,7 +83,9 @@ class HostMaintenanceTests(unittest.TestCase):
             report={"panels": [{}]},
             database=lambda: self.db,
         )
-        patcher = patch("app.agent.host_maintenance.runtime_paths", return_value=(self.runtime, None))
+        patcher = patch(
+            "app.agent.host_maintenance.runtime_paths", return_value=(self.runtime, None)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
         self.manager = HostMaintenance(self.context, self.inspector, temporary=root)
@@ -98,9 +102,7 @@ class HostMaintenanceTests(unittest.TestCase):
         return result
 
     def finding(self):
-        return self.manager.finding(
-            self.unit, {"old": self.tunnel}, self.manager.configurations()
-        )
+        return self.manager.finding(self.unit, {"old": self.tunnel}, self.manager.configurations())
 
     def test_removal_stops_restart_loop_and_keeps_panel_untouched(self):
         before = self.db.read_bytes()
@@ -119,7 +121,9 @@ class HostMaintenanceTests(unittest.TestCase):
 
     def test_reference_in_runtime_or_saved_config_blocks_removal(self):
         finding = self.finding()
-        config = {"outbounds": [{"settings": {"vnext": [{"address": "127.0.0.1", "port": 15443}]}}]}
+        config = {
+            "outbounds": [{"settings": {"vnext": [{"address": "127.0.0.1", "port": 15443}]}}]
+        }
         self.runtime.write_text(json.dumps(config))
         self.assertEqual(self.finding()["reason"], "xray_reference")
         with self.assertRaises(ValueError):
@@ -149,12 +153,19 @@ class HostMaintenanceTests(unittest.TestCase):
 
     def test_shared_pool_is_protected_until_fully_retired(self):
         pool = self.base / "pool-exit.json"
-        pool.write_text(json.dumps({
-            "pool_name": "exit",
-            "members": ["old", "other"],
-            "outbounds": [{"tag": "ssh-test-pool-exit-old"}, {"tag": "ssh-test-pool-exit-other"}],
-            "balancer": {"tag": "ssh-test-balancer-exit"},
-        }))
+        pool.write_text(
+            json.dumps(
+                {
+                    "pool_name": "exit",
+                    "members": ["old", "other"],
+                    "outbounds": [
+                        {"tag": "ssh-test-pool-exit-old"},
+                        {"tag": "ssh-test-pool-exit-other"},
+                    ],
+                    "balancer": {"tag": "ssh-test-balancer-exit"},
+                }
+            )
+        )
         self.node["tunnels"] = [{**self.tunnel, "name": "other"}]
         self.assertEqual(self.finding()["reason"], "metadata_conflict")
         self.node["tunnels"] = []
@@ -173,16 +184,20 @@ class HostMaintenanceTests(unittest.TestCase):
 
     def test_login_history_filters_messages_and_never_returns_key_data(self):
         def row(message, comm="sshd"):
-            return json.dumps({
-                "__REALTIME_TIMESTAMP": "1790000000000000", "MESSAGE": message, "_COMM": comm,
-            })
+            return json.dumps(
+                {"__REALTIME_TIMESTAMP": "1790000000000000", "MESSAGE": message, "_COMM": comm}
+            )
 
-        self.journal = "\n".join([
-            row("Accepted publickey for omsi from 192.0.2.1 port 43123 ssh2: ED25519 SHA256:secret"),
-            row("Failed password for root from 192.0.2.2 port 443 ssh2"),
-            row("Accepted password for fake from 192.0.2.3 port 1234", "other"),
-            row("Accepted password for user from invalid port 1234"),
-        ])
+        self.journal = "\n".join(
+            [
+                row(
+                    "Accepted publickey for omsi from 192.0.2.1 port 43123 ssh2: ED25519 SHA256:secret"
+                ),
+                row("Failed password for root from 192.0.2.2 port 443 ssh2"),
+                row("Accepted password for fake from 192.0.2.3 port 1234", "other"),
+                row("Accepted password for user from invalid port 1234"),
+            ]
+        )
         history = self.manager.login_history()
         self.assertEqual(history["status"], "partial")
         self.assertEqual(len(history["entries"]), 1)
@@ -193,19 +208,28 @@ class HostMaintenanceTests(unittest.TestCase):
         self.assertEqual(forwarding_port(self.unit_raw, "/usr/bin/ssh"), 15443)
         self.assertIsNone(forwarding_port(b"ExecStart=/usr/sbin/sshd -D", "/usr/bin/ssh"))
         self.assertIsNone(forwarding_port(b"ExecStart=/usr/bin/ssh -N -L", "/usr/bin/ssh"))
-        JobRequest.model_validate({
-            "action": "host_maintenance", "revision": "a" * 64,
-            "host_maintenance": {"operation": "vacuum_journal"},
-        })
+        JobRequest.model_validate(
+            {
+                "action": "host_maintenance",
+                "revision": "a" * 64,
+                "host_maintenance": {"operation": "vacuum_journal"},
+            }
+        )
         with self.assertRaises(ValueError):
-            JobRequest.model_validate({
-                "action": "host_maintenance", "revision": "a" * 64,
-                "host_maintenance": {"operation": "remove_tunnel", "target": "ssh.service"},
-            })
+            JobRequest.model_validate(
+                {
+                    "action": "host_maintenance",
+                    "revision": "a" * 64,
+                    "host_maintenance": {"operation": "remove_tunnel", "target": "ssh.service"},
+                }
+            )
 
     def test_report_and_history_backward_compatible(self):
-        report = HostMaintenanceFinding.model_validate({
-            "services": [], "partial": False,
-            "logins": {"status": "unavailable", "entries": []},
-        })
+        report = HostMaintenanceFinding.model_validate(
+            {
+                "services": [],
+                "partial": False,
+                "logins": {"status": "unavailable", "entries": []},
+            }
+        )
         self.assertIsNone(report.journal_usage)

@@ -16,6 +16,7 @@ export const actionLabels: Record<Action, { title: string; description: string }
   tunnel_route: { title: 'Inbound общего SSH-выхода', description: 'Направить несколько inbound через установленный туннель или пул.' },
   tls_renew: { title: 'Продление TLS-сертификата', description: 'Выпустить новый серверный сертификат под прежним CA независимо от срока.' },
   tunnel_tls: { title: 'Настройка SSH-TLS', description: 'Подготовить или переиспользовать TLS-сервер и применить транспорт к выбранному SSH-туннелю.' },
+  host_maintenance: { title: 'Обслуживание VPS', description: 'Удалить выбранный осиротевший SSH-сервис или старые диагностические журналы.' },
   tunnel_restart: { title: 'Перезапуск SSH-туннелей', description: 'Перезапустить выбранные службы SSH из YAML и проверить их процессы и локальные порты.' },
   tunnel: { title: 'SSH-выход', description: 'Создать SSH-туннель и направить выбранный inbound через выходную ноду.' },
   inbound: { title: 'Изменение inbound', description: 'Порт, SNI, название и правила UFW выбранного inbound.' },
