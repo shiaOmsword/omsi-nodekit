@@ -684,6 +684,11 @@ code {
   overflow-wrap: anywhere;
   max-width: 430px;
 }
+.maintenance-delete {
+  white-space: nowrap;
+  min-width: max-content;
+}
+
 .data-table tbody tr:hover {
   background: #211b2b;
 }

@@ -189,6 +189,8 @@ WantedBy=multi-user.target
             steps.append(message_text(MessageKey.TLS_SETUP_PLAN))
         elif action == "tls_renew":
             steps.append(message_text(MessageKey.TLS_RENEW_PLAN))
+        elif action == "host_maintenance":
+            steps.append(message_text(MessageKey.HOST_MAINTENANCE_PLAN))
         elif action == "tunnel_restart":
             steps.append(message_text(MessageKey.TUNNEL_RESTART_PLAN))
         elif action == "tunnel":
@@ -249,6 +251,7 @@ WantedBy=multi-user.target
             "tunnel_route",
             "tunnel_setup",
             "tunnel_control",
+            "host_maintenance",
             "xray",
             "xhttp",
             "wireguard",

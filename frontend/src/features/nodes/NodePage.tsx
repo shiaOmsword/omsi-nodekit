@@ -29,6 +29,8 @@ import type { BenchmarkProfile } from '../../types';
 import { PanelAccessReport } from './PanelAccessReport';
 import { NetworkReport } from './NetworkReport';
 import { TunnelHistoryPanel } from './TunnelHistoryPanel';
+import { HostMaintenancePanel } from './HostMaintenancePanel';
+import type { HostMaintenanceRequest } from '../../types';
 import { TLSListenerPanel } from './TLSListenerPanel';
 
 const actionIcons = {
@@ -47,6 +49,7 @@ const actionIcons = {
   network_benchmark: Gauge,
   tunnel: Activity,
   tunnel_restart: Activity,
+  host_maintenance: Activity,
   tunnel_tls: ShieldCheck,
   tls_renew: ShieldCheck,
   tunnel_route: Activity,
@@ -84,6 +87,7 @@ export function NodePage({
   onTraffic,
   onTunnel,
   onRestartTunnels,
+  onHostMaintenance,
   onTunnelTLS,
   onTLSRenew,
   onTunnelRoutes,
@@ -115,6 +119,7 @@ export function NodePage({
   onTraffic: (item: InboundFinding) => void;
   onTunnel: () => void;
   onRestartTunnels: (names: string[]) => void;
+  onHostMaintenance: (request: HostMaintenanceRequest) => void;
   onTunnelTLS: (name: string) => void;
   onTLSRenew: (port: number, expectedCA: string) => void;
   onTunnelRoutes: () => void;
@@ -327,7 +332,7 @@ export function NodePage({
       {route.tab === 'operations' &&
         (!action ? (
           <div className="operation-grid">
-            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
+            {(Object.keys(actionLabels) as Action[]).filter((id) => !['inbound', 'traffic', 'tunnel', 'tunnel_restart', 'tunnel_tls', 'tls_renew', 'tunnel_route', 'tunnel_setup', 'tunnel_control', 'host_maintenance', 'xray', 'xhttp', 'client_import', 'tcp_tuning', 'network_benchmark', 'wireguard'].includes(id)).map((id) => {
               const Icon = actionIcons[id];
               return (
                 <button
@@ -576,6 +581,8 @@ export function NodePage({
           <p className="feature-hint">Новый SSH endpoint при перенастройке всегда требует заранее проверенной записи known_hosts, даже с host_key_policy: accept-new. Первичное доверие при обычном подключении допускается только с явным accept-new. Для SSH-TLS дополнительно проверяется сертификат удалённого TLS-сервера.</p>
         </div>
       </section>}
+      {route.tab === 'tunnels' && <HostMaintenancePanel report={report?.host_maintenance} observedAt={report?.observed_at}
+        configured={report?.tunnels || []} locked={locked} onRefresh={() => onPlan('check')} onPreview={onHostMaintenance} />}
       {route.tab === 'network' && <NetworkBenchmarkPanel key={node.id} nodeId={node.id} jobs={nodeJobs} locked={locked} onPreview={onBenchmark} />}
       {route.tab === 'network' && <section className="card">
         <div className="section-heading">

@@ -8,7 +8,7 @@ export interface NodeSummary {
 export interface NodeRecord extends NodeSummary {
   yaml: string;
 }
-export type Action = 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_tls' | 'tls_renew' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
+export type Action = 'host_maintenance' | 'tunnel_setup' | 'tunnel_control' | 'xray' | 'check' | 'doctor' | 'fresh' | 'restore' | 'backup' | 'configure' | 'attach_caddy' | 'inbound' | 'traffic' | 'tunnel' | 'tunnel_restart' | 'tunnel_tls' | 'tls_renew' | 'tunnel_route' | 'xhttp' | 'client_import' | 'subscription_maintenance' | 'tcp_tuning' | 'network_benchmark' | 'system_backup' | 'system_restore' | 'wireguard';
 export interface BackupClientCatalog {
   inbounds: {
     id: number;
@@ -29,7 +29,11 @@ export interface BenchmarkReport {
   metrics: Record<string, number | null>; assessment: Record<string, 'ok' | 'warning' | 'unavailable'>;
   warnings: string[]; host_tcp: { out_segments: number; retrans_segments: number } | null;
 }
+export type HostMaintenanceRequest =
+  | { operation: 'remove_tunnel' | 'remove_unowned_tunnel' | 'stop_remove_tunnel' | 'remove_temp_log'; target: string; expected_fingerprint: string }
+  | { operation: 'vacuum_journal' };
 export interface JobOptions {
+  host_maintenance?: HostMaintenanceRequest;
   tunnel_setup?: { names: string[]; outbound_tag: string; expected_fingerprint: string; balancer_tag?: string; fallback_tag?: string };
   tunnel_control?: { names: string[]; operation: 'enable' | 'disable' };
   xray?: { operation: 'balancer'; expected_fingerprint: string; tag: string; members: string[]; fallback_tag: string }
@@ -235,6 +239,7 @@ export interface TunnelHistory {
   first_entry_at: string | null;
   last_entry_at: string | null;
   windows: TunnelHistoryWindow[];
+  recent_events?: { at: string; kind: string }[];
 }
 export interface TunnelConfig {
   name: string;
@@ -262,7 +267,22 @@ export interface TLSListenerFinding {
   last_state: 'ok' | 'renewed' | 'error' | 'unknown';
   last_attempt?: string | null; error?: string | null;
 }
+export interface HostMaintenanceReport {
+  partial: boolean;
+  services: {
+    unit: string; name: string; configured: boolean; owned: boolean;
+    active_state: string; sub_state: string; enabled_state: string; result: string;
+    local_port: number | null; reason: string; fingerprint: string | null;
+    history?: TunnelHistory | null;
+  }[];
+  logins: { status: 'available' | 'partial' | 'unavailable'; entries: {
+    at: string; user: string; address: string; port: number; method: string;
+  }[] };
+  temp_logs: { name: string; bytes: number; modified_at: string; fingerprint: string }[];
+  journal_usage: string | null;
+}
 export interface InstallationReport {
+  host_maintenance?: HostMaintenanceReport | null;
   panel_access?: { mode: 'disabled' | 'basic_auth' | 'ip_allowlist'; configured: boolean; backend_host: string; public_url: string | null };
   routing?: XrayRoutingFinding | null;
   ssh_exits?: SSHExitFinding[];

@@ -172,12 +172,18 @@ class TunnelHistoryWindow(Entity):
     buckets: list[TunnelHistoryBucket]
 
 
+class TunnelHistoryEvent(Entity):
+    at: str
+    kind: str
+
+
 class TunnelHistoryFinding(Entity):
     status: Literal["available", "partial", "unavailable"]
     n_restarts: int | None = None
     first_entry_at: str | None = None
     last_entry_at: str | None = None
     windows: list[TunnelHistoryWindow] = Field(default_factory=list)
+    recent_events: list[TunnelHistoryEvent] = Field(default_factory=list)
 
 
 class TunnelFinding(Entity):
@@ -212,6 +218,49 @@ class TLSListenerFinding(Entity):
     error: str | None = None
 
 
+class MaintenanceServiceFinding(Entity):
+    unit: str
+    name: str
+    configured: bool
+    owned: bool
+    active_state: str
+    sub_state: str
+    enabled_state: str
+    result: str
+    local_port: int | None = None
+    reason: str
+    fingerprint: str | None = None
+    history: TunnelHistoryFinding | None = None
+
+
+class LoginFinding(Entity):
+    at: str
+    user: str
+    address: str
+    port: int
+    method: str
+
+
+class LoginHistoryFinding(Entity):
+    status: Literal["available", "partial", "unavailable"]
+    entries: list[LoginFinding] = Field(default_factory=list)
+
+
+class TempLogFinding(Entity):
+    name: str
+    bytes: int
+    modified_at: str
+    fingerprint: str
+
+
+class HostMaintenanceFinding(Entity):
+    services: list[MaintenanceServiceFinding] = Field(default_factory=list)
+    partial: bool
+    logins: LoginHistoryFinding
+    temp_logs: list[TempLogFinding] = Field(default_factory=list)
+    journal_usage: str | None = None
+
+
 class InstallationReport(Entity):
     observed_at: str
     ssh_host: str | None = None
@@ -236,6 +285,7 @@ class InstallationReport(Entity):
     ssh_exits: list[dict] = Field(default_factory=list)
     tcp_tuning: TCPTuningFinding | None = None
     network_benchmark: dict | None = None
+    host_maintenance: HostMaintenanceFinding | None = None
 
 
 class KeySelection(Entity):

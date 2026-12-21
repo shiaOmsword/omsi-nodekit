@@ -26,6 +26,7 @@ class JobAction(StrEnum):
     NETWORK_BENCHMARK = "network_benchmark"
     TUNNEL_SETUP = "tunnel_setup"
     TUNNEL_CONTROL = "tunnel_control"
+    HOST_MAINTENANCE = "host_maintenance"
     XRAY = "xray"
     TUNNEL = "tunnel"
     TUNNEL_RESTART = "tunnel_restart"

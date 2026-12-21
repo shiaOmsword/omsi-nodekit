@@ -714,6 +714,9 @@ export default function App() {
             onTunnelTLS={(name) => {
               if (w.selected && requireSaved()) showModal({ kind: 'tunnel-tls', record: w.selected, name });
             }}
+            onHostMaintenance={(host_maintenance) => {
+              if (w.selected && requireSaved()) void preview(w.selected, 'host_maintenance', null, { host_maintenance });
+            }}
             onRestartTunnels={(names) => {
               if (w.selected && requireSaved()) void preview(w.selected, 'tunnel_restart', null, { tunnel_restart: { names } });
             }}
