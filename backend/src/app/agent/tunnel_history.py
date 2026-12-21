@@ -161,6 +161,9 @@ def inspect_tunnel_history(context, unit, observed_at):
         status="partial" if limited or incomplete else "available",
         first_entry_at=iso_time(entries[0]) if entries else None,
         last_entry_at=iso_time(entries[-1]) if entries else None,
+        recent_events=[
+            {"at": iso_time(stamp), "kind": kind} for stamp, kind in reversed(events[-50:])
+        ],
         windows=[
             summarize(
                 events,

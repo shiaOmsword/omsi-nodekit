@@ -9,6 +9,7 @@ from .caddy import CaddyInspector
 from .discovery import SystemInventory
 from .egress import routing_inventory
 from .firewall import inspect_firewall, network_checks, public_firewall
+from .host_maintenance import HostMaintenance
 from .panel_access import access_status
 from .panels import PanelInspector
 from .preflight import PrerequisiteInspector
@@ -82,6 +83,10 @@ class InstallationInspector:
                 }
                 for t in self.context.node["tunnels"][:24]
             ]
+            if self.context.payload.get("action") in {"check", "host_maintenance"}:
+                self.report["host_maintenance"] = HostMaintenance(self.context, self).inspect(
+                    observed_at
+                )
         self.publish()
         self.context.emit(message_text(MessageKey.INSPECTION_COMPLETED))
         return self.report

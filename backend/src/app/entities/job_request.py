@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, model_validator
 
 from framework.messages import MessageKey
@@ -27,6 +29,22 @@ from .network import (
 from .records import JobAction
 
 
+class HostMaintenanceRequest(StrictModel):
+    operation: Literal["remove_tunnel", "remove_temp_log", "vacuum_journal"]
+    target: str | None = Field(default=None, max_length=200)
+    expected_fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if self.operation == "vacuum_journal":
+            valid = self.target is None and self.expected_fingerprint is None
+        else:
+            valid = bool(self.target and self.expected_fingerprint)
+        if not valid:
+            raise ValueError(message_text(MessageKey.HOST_MAINTENANCE_CONFLICT))
+        return self
+
+
 class JobRequest(StrictModel):
     action: JobAction
     backup_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
@@ -39,6 +57,7 @@ class JobRequest(StrictModel):
     network_benchmark: NetworkBenchmarkRequest | None = None
     tunnel_setup: TunnelSetupRequest | None = None
     tunnel_control: TunnelControlRequest | None = None
+    host_maintenance: HostMaintenanceRequest | None = None
     xray: BalancerChange | RouteChange | None = Field(default=None, discriminator="operation")
     tunnel: TunnelRequest | None = None
     tunnel_restart: TunnelRestartRequest | None = None
@@ -58,6 +77,8 @@ class JobRequest(StrictModel):
         ):
             if (self.action == action) != (value is not None):
                 raise ValueError(message_text(MessageKey.XRAY_CONFIG_INVALID))
+        if (self.action == JobAction.HOST_MAINTENANCE) != (self.host_maintenance is not None):
+            raise ValueError(message_text(MessageKey.HOST_MAINTENANCE_CONFLICT))
         if (self.action == JobAction.TUNNEL_ROUTE) != (self.tunnel_route is not None):
             raise ValueError(message_text(MessageKey.TUNNEL_ROUTE_INVALID))
         if (self.action == JobAction.WIREGUARD) != (self.wireguard is not None):

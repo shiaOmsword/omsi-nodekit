@@ -18,6 +18,7 @@ from .diagnostics import Diagnostics
 from .egress import egress_diagnostics
 from .existing_diagnostics import ExistingDiagnostics
 from .host import HostEnvironment
+from .host_maintenance import HostMaintenance
 from .inbound_manager import InboundManager
 from .inspection import InstallationInspector
 from .network_benchmark import NetworkBenchmark
@@ -92,6 +93,12 @@ class RemoteAgent:
             elif action == "check":
                 inspector.inspect()
                 context.emit(message_text(MessageKey.ENVIRONMENT_CHECK_COMPLETED))
+            elif action == "host_maintenance":
+                inspector.inspect()
+                try:
+                    HostMaintenance(context, inspector).apply()
+                finally:
+                    InstallationInspector(context).inspect()
             elif action == "inbound":
                 inspector.inspect()
                 try:

@@ -130,6 +130,7 @@ class JobService:
             JobAction.NETWORK_BENCHMARK,
             JobAction.TUNNEL_SETUP,
             JobAction.TUNNEL_CONTROL,
+            JobAction.HOST_MAINTENANCE,
             JobAction.XRAY,
             JobAction.TUNNEL,
             JobAction.TUNNEL_RESTART,
@@ -148,6 +149,7 @@ class JobService:
                     not in {
                         JobAction.TCP_TUNING,
                         JobAction.TLS_RENEW,
+                        JobAction.HOST_MAINTENANCE,
                         JobAction.SYSTEM_RESTORE,
                         JobAction.NETWORK_BENCHMARK,
                     }
