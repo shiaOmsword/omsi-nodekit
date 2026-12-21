@@ -31,7 +31,11 @@ from .records import JobAction
 
 class HostMaintenanceRequest(StrictModel):
     operation: Literal[
-        "remove_tunnel", "remove_unowned_tunnel", "remove_temp_log", "vacuum_journal"
+        "remove_tunnel",
+        "remove_unowned_tunnel",
+        "stop_remove_tunnel",
+        "remove_temp_log",
+        "vacuum_journal",
     ]
     target: str | None = Field(default=None, max_length=200)
     expected_fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")

@@ -287,6 +287,13 @@ class HostMaintenance:
                 result["local_port"] = ports[0] if ports else old_port
             checked_ports = set(ports) | ({old_port} if old_port else set())
             ghost = missing and old_port is not None
+            state = props.get("ActiveState")
+            stopped = state in {"inactive", "failed"} and props.get("MainPID") == "0"
+            stoppable = (
+                not ghost
+                and state in {"active", "activating", "deactivating", "reloading"}
+                and props.get("MainPID", "").isdigit()
+            )
             if result["configured"] or any(
                 t["local_port"] in checked_ports for t in self.context.node["tunnels"]
             ):
@@ -324,14 +331,7 @@ class HostMaintenance:
                 result["reason"] = "xray_unavailable"
             elif any(references_port(c, port) for c in configs for port in checked_ports):
                 result["reason"] = "xray_reference"
-            elif props.get("MainPID") != "0" or (
-                props.get("ActiveState") not in {"inactive", "failed"}
-                and not (
-                    not ghost
-                    and props.get("ActiveState") == "activating"
-                    and props.get("SubState") == "auto-restart"
-                )
-            ):
+            elif not (stopped or stoppable):
                 result["reason"] = "active"
             else:
                 result["reason"] = "metadata_conflict"
@@ -340,16 +340,25 @@ class HostMaintenance:
                 result["reason"] = (
                     "stale_manifest"
                     if ghost
+                    else "running_removable"
+                    if stoppable
                     else "removable"
                     if result["owned"]
                     else "manual_removable"
                 )
+                # Restart loops change state, PID and Result between inspection and apply.
+                # Bind the selected unit and stable configuration, not the current attempt.
                 result["fingerprint"] = digest(
+                    unit,
                     raw.hex() if raw is not None else None,
                     manifest_raw.hex() if manifest_raw is not None else None,
                     {p.name: data.hex() for p, data in record.items()},
                     configs,
-                    {k: v for k, v in props.items() if k != "NRestarts"},
+                    {
+                        k: v
+                        for k, v in props.items()
+                        if k not in {"ActiveState", "SubState", "MainPID", "NRestarts", "Result"}
+                    },
                 )
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RuntimeError):
             pass
@@ -513,13 +522,21 @@ class HostMaintenance:
             "journal_usage": usage,
         }
 
-    def remove_tunnel(self, unit, expected, *, manual=False):
-        if not UNIT.fullmatch(unit) or (not manual and not unit.startswith(self.prefix)):
+    def remove_tunnel(self, unit, expected, *, manual=False, stop_running=False):
+        if not UNIT.fullmatch(unit) or (
+            not (manual or stop_running) and not unit.startswith(self.prefix)
+        ):
             raise ValueError()
         raw, manifest, saved = self.optional_manifest()
         configs = self.configurations()
         finding = self.finding(unit, saved, configs)
-        allowed = {"manual_removable", "stale_manifest"} if manual else {"removable"}
+        allowed = (
+            {"removable", "manual_removable", "running_removable"}
+            if stop_running
+            else {"manual_removable", "stale_manifest"}
+            if manual
+            else {"removable"}
+        )
         if finding["reason"] not in allowed or finding["fingerprint"] != expected:
             raise ValueError()
         name = finding["name"]
@@ -549,6 +566,8 @@ class HostMaintenance:
             elif (
                 read_private(path, self.maximum) != unit_raw
                 or props.get("FragmentPath") != str(path)
+                or props.get("LoadState") != "loaded"
+                or props.get("UnitFileState") not in {"disabled", "static"}
                 or props.get("DropInPaths")
                 or props.get("RequiredBy")
                 or props.get("BoundBy")
@@ -588,7 +607,7 @@ class HostMaintenance:
                 self.command(["systemctl", "daemon-reload"])
                 if not ghost and enabled and read_private(path, self.maximum) == unit_raw:
                     self.command(["systemctl", "enable", unit])
-                # Do not restart a known-failing loop on rollback.
+                # The operator requested a stop. Do not start the service on rollback.
             except Exception:
                 self.context.emit(message_text(MessageKey.DEPLOYMENT_ROLLBACK_FAILED), "error")
             raise
@@ -597,11 +616,12 @@ class HostMaintenance:
         request = self.context.payload["options"]["host_maintenance"]
         try:
             operation = request["operation"]
-            if operation in {"remove_tunnel", "remove_unowned_tunnel"}:
+            if operation in {"remove_tunnel", "remove_unowned_tunnel", "stop_remove_tunnel"}:
                 self.remove_tunnel(
                     request["target"],
                     request["expected_fingerprint"],
                     manual=operation == "remove_unowned_tunnel",
+                    stop_running=operation == "stop_remove_tunnel",
                 )
             elif operation == "remove_temp_log":
                 item = next((i for i in self.temp_logs() if i["name"] == request["target"]), None)

@@ -57,8 +57,8 @@ class HostMaintenanceTests(unittest.TestCase):
             )
         self.props = {
             "LoadState": "loaded",
-            "ActiveState": "activating",
-            "SubState": "auto-restart",
+            "ActiveState": "inactive",
+            "SubState": "dead",
             "UnitFileState": "enabled",
             "FragmentPath": str(self.path),
             "DropInPaths": "",
@@ -97,7 +97,9 @@ class HostMaintenanceTests(unittest.TestCase):
         if args[:2] == ["systemctl", "show"]:
             result.stdout = "\n".join(f"{k}={v}" for k, v in self.props.items())
         elif args[:2] == ["systemctl", "disable"]:
-            self.props.update(ActiveState="inactive", UnitFileState="disabled")
+            self.props.update(
+                ActiveState="inactive", SubState="dead", MainPID="0", UnitFileState="disabled"
+            )
         elif args[0] == "journalctl":
             result.stdout = self.journal
         return result
@@ -106,12 +108,13 @@ class HostMaintenanceTests(unittest.TestCase):
         return self.manager.finding(self.unit, {"old": self.tunnel}, self.manager.configurations())
 
     def test_removal_stops_restart_loop_and_keeps_panel_untouched(self):
+        self.props.update(ActiveState="activating", SubState="auto-restart")
         before = self.db.read_bytes()
         record = self.base / "tunnel-old.json"
         record.write_text(json.dumps({"outbound": {"tag": "ssh-test-old"}}))
         finding = self.finding()
-        self.assertEqual(finding["reason"], "removable")
-        self.manager.remove_tunnel(self.unit, finding["fingerprint"])
+        self.assertEqual(finding["reason"], "running_removable")
+        self.manager.remove_tunnel(self.unit, finding["fingerprint"], stop_running=True)
         self.assertFalse(self.path.exists())
         self.assertFalse(record.exists())
         self.assertEqual(json.loads(self.manifest.read_text())["node"]["tunnels"], [])
@@ -138,9 +141,9 @@ class HostMaintenanceTests(unittest.TestCase):
         self.node["tunnels"] = [self.tunnel]
         self.assertEqual(self.finding()["reason"], "configured")
         self.node["tunnels"] = []
-        self.props["ActiveState"] = "active"
-        self.assertEqual(self.finding()["reason"], "active")
-        self.props.update(ActiveState="failed", DropInPaths="/etc/foreign.conf")
+        self.props.update(ActiveState="active", SubState="running", MainPID="42")
+        self.assertEqual(self.finding()["reason"], "running_removable")
+        self.props.update(ActiveState="failed", MainPID="0", DropInPaths="/etc/foreign.conf")
         self.assertEqual(self.finding()["reason"], "unit_drift")
         self.props["DropInPaths"] = ""
         self.assertEqual(
@@ -198,14 +201,70 @@ class HostMaintenanceTests(unittest.TestCase):
         self.props.update(ActiveState="active", MainPID="99")
         with self.assertRaises(ValueError):
             self.manager.remove_tunnel(self.unit, finding["fingerprint"], manual=True)
-        self.assertEqual(self.finding()["reason"], "active")
-        self.props.update(ActiveState="inactive", MainPID="0")
+        self.assertEqual(self.finding()["reason"], "running_removable")
+        self.props.update(ActiveState="active", MainPID="99")
         self.runtime.write_text(
             json.dumps({"outbounds": [{"address": "localhost", "port": 15444}]})
         )
         self.assertEqual(self.finding()["reason"], "xray_reference")
+        with self.assertRaises(ValueError):
+            self.manager.remove_tunnel(self.unit, finding["fingerprint"], stop_running=True)
         self.assertTrue(self.path.exists())
         self.assertNotIn(["systemctl", "disable", "--now", self.unit], self.calls)
+
+    def test_running_manual_tunnel_can_be_stopped_and_removed(self):
+        self.manifest.unlink()
+        self.path.write_text(
+            "[Service]\nExecStart=/usr/bin/ssh -NT -L 15443:localhost:443 user@host\n"
+        )
+        self.props.update(ActiveState="active", SubState="running", MainPID="42", Result="success")
+        finding = self.manager.finding(self.unit, {}, self.manager.configurations())
+        self.assertEqual(finding["reason"], "running_removable")
+        self.assertFalse(finding["owned"])
+        self.context.payload["options"] = {
+            "host_maintenance": {
+                "operation": "stop_remove_tunnel",
+                "target": self.unit,
+                "expected_fingerprint": finding["fingerprint"],
+            }
+        }
+        self.manager.apply()
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.manifest.exists())
+        self.assertIn(["systemctl", "disable", "--now", self.unit], self.calls)
+
+    def test_confirmed_stop_tolerates_restart_transitions(self):
+        self.props.update(ActiveState="active", SubState="running", MainPID="42", Result="success")
+        expected = self.finding()["fingerprint"]
+        self.props.update(
+            ActiveState="activating", SubState="auto-restart", MainPID="0", Result="exit-code"
+        )
+        self.assertEqual(self.finding()["fingerprint"], expected)
+        self.props.update(ActiveState="active", SubState="running", MainPID="43", NRestarts="1667")
+        # A newly exposed NRestarts property is also volatile.
+        self.assertEqual(self.finding()["fingerprint"], expected)
+        self.props.update(ActiveState="failed", SubState="failed", MainPID="0")
+        self.assertEqual(self.finding()["reason"], "removable")
+        self.assertEqual(self.finding()["fingerprint"], expected)
+        self.manager.remove_tunnel(self.unit, expected, stop_running=True)
+        self.assertFalse(self.path.exists())
+
+    def test_failed_stop_keeps_unit_and_manifest(self):
+        self.props.update(ActiveState="active", SubState="running", MainPID="42")
+        finding = self.finding()
+        manifest_before = self.manifest.read_bytes()
+
+        def failed_stop(args, *, timeout):
+            if args[:2] == ["systemctl", "disable"]:
+                self.calls.append(args)
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return self.completed(args, timeout=timeout)
+
+        self.context.runner.completed = failed_stop
+        with self.assertRaises(ValueError):
+            self.manager.remove_tunnel(self.unit, finding["fingerprint"], stop_running=True)
+        self.assertEqual(self.path.read_bytes(), self.unit_raw)
+        self.assertEqual(self.manifest.read_bytes(), manifest_before)
 
     def test_unrecognized_unit_is_not_a_manual_tunnel(self):
         self.path.write_text("[Service]\nExecStart=/usr/sbin/sshd -D\n")
@@ -241,7 +300,7 @@ class HostMaintenanceTests(unittest.TestCase):
         stale = self.finding()["fingerprint"]
         self.props["UnitFileState"] = "disabled"
         with self.assertRaises(ValueError):
-            self.manager.remove_tunnel(self.unit, stale)
+            self.manager.remove_tunnel(self.unit, stale, stop_running=True)
         self.assertTrue(self.path.exists())
         self.assertNotIn(["systemctl", "disable", "--now", self.unit], self.calls)
 
@@ -276,6 +335,17 @@ class HostMaintenanceTests(unittest.TestCase):
                 "action": "host_maintenance",
                 "revision": "a" * 64,
                 "host_maintenance": {"operation": "vacuum_journal"},
+            }
+        )
+        JobRequest.model_validate(
+            {
+                "action": "host_maintenance",
+                "revision": "a" * 64,
+                "host_maintenance": {
+                    "operation": "stop_remove_tunnel",
+                    "target": self.unit,
+                    "expected_fingerprint": "b" * 64,
+                },
             }
         )
         with self.assertRaises(ValueError):
