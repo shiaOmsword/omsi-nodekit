@@ -24,7 +24,14 @@ SSH_ERRORS = (
     ("refused", ("connection refused",)),
     ("disconnected", ("broken pipe", "connection reset by peer", "closed by remote host")),
     ("network", ("no route to host", "network is unreachable", "could not resolve hostname")),
-    ("listener", ("address already in use", "could not request local forwarding")),
+    (
+        "listener",
+        (
+            "address already in use",
+            "could not request local forwarding",
+            "remote port forwarding failed",
+        ),
+    ),
 )
 
 

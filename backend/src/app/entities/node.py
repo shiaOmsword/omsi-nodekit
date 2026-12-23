@@ -46,7 +46,14 @@ class Node(StrictModel):
         if len(names) != len(set(names)):
             raise ValueError(message_text(MessageKey.TUNNEL_NAMES_DUPLICATE))
         ports = [self.panel.port, self.panel.subscription_port]
-        ports += [t.local_port for t in self.tunnels]
+        ports += [t.local_port for t in self.tunnels if t.mode != "reverse_sender"]
+        remote_ports = [
+            (t.host.lower(), t.ssh_port, t.local_port)
+            for t in self.tunnels
+            if t.mode == "reverse_sender"
+        ]
+        if len(remote_ports) != len(set(remote_ports)):
+            raise ValueError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if self.caddy.enabled:
             ports += [D.acme_http_port, self.caddy.https_port]
         if self.deployment:

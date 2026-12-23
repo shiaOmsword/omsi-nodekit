@@ -1,3 +1,4 @@
+import json
 import time
 
 from framework.messages import MessageKey
@@ -5,6 +6,7 @@ from framework.messages import text as message_text
 
 from .tunnel_errors import TunnelPreflightError
 from .tunnel_forward import TunnelForward
+from .tunnel_manager import private_write
 
 
 class TunnelController:
@@ -21,16 +23,20 @@ class TunnelController:
             or not names
             or len(names) != len(set(names))
             or not set(names) <= configured.keys()
-            or operation not in {"enable", "disable"}
+            or operation not in {"install", "enable", "disable"}
         ):
             raise RuntimeError(message_text(MessageKey.TUNNEL_RESTART_REQUEST_INVALID))
-        forwards = [TunnelForward(context, self.host, configured[name]) for name in names]
+        forwards = [
+            TunnelForward(context, self.host, configured[name], service_only=True) for name in names
+        ]
+        if operation == "install":
+            return self.install_reverse(forwards)
         for forward in forwards:
-            forward.preflight(require_installed=True)
+            forward.preflight(require_installed=True, require_target=operation != "disable")
         touched = []
         try:
             for forward in forwards:
-                forward.preflight(require_installed=True)
+                forward.preflight(require_installed=True, require_target=operation != "disable")
                 touched.append(forward)
                 context.command(["systemctl", operation, "--now", forward.unit])
                 enabled = operation == "enable"
@@ -81,3 +87,63 @@ class TunnelController:
             raise RuntimeError(
                 message_text(MessageKey.TUNNEL_CONTROL_FAILED, unit=failed_unit)
             ) from exc
+
+    def install_reverse(self, forwards):
+        """Install existing-node reverse initiators without editing or restarting Xray."""
+        context = self.context
+        if any(f.mode != "reverse_sender" for f in forwards):
+            raise TunnelPreflightError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+        path = context.directory() / "manifest.json"
+        if (
+            path.parent.is_symlink()
+            or path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size > context.discovery["metadata_bytes"]
+        ):
+            raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_OWNERSHIP))
+        raw = path.read_bytes()
+        manifest = json.loads(raw)
+        saved = manifest["node"]
+        if saved["id"] != context.node["id"]:
+            raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_OWNERSHIP))
+        applied = {t["name"]: t for t in saved["tunnels"]}
+        for forward in forwards:
+            old = applied.get(forward.tunnel["name"])
+            if old and old != forward.tunnel:
+                raise TunnelPreflightError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+            forward.preflight(require_installed=forward.path.exists())
+        try:
+            for forward in forwards:
+                forward.start()
+                for _ in range(context.policy["readiness_attempts"]):
+                    if (
+                        forward.ready()
+                        and context.status(["systemctl", "is-enabled", "--quiet", forward.unit])
+                        == 0
+                    ):
+                        break
+                    time.sleep(context.policy["readiness_interval"])
+                else:
+                    raise TunnelPreflightError(
+                        message_text(MessageKey.TUNNEL_CONTROL_FAILED, unit=forward.unit)
+                    )
+                applied[forward.tunnel["name"]] = forward.tunnel
+            if path.is_symlink() or path.read_bytes() != raw:
+                raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_OWNERSHIP))
+            saved["tunnels"] = list(applied.values())
+            private_write(path, json.dumps(manifest).encode("utf-8"))
+        except Exception:
+            for forward in reversed(forwards):
+                try:
+                    forward.rollback()
+                except Exception:
+                    context.emit(message_text(MessageKey.DEPLOYMENT_ROLLBACK_FAILED), "error")
+            raise
+        for forward in forwards:
+            context.emit(
+                message_text(
+                    MessageKey.TUNNEL_CONTROL_APPLIED,
+                    name=forward.tunnel["name"],
+                    operation="install",
+                )
+            )

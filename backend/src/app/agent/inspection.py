@@ -9,6 +9,7 @@ from .caddy import CaddyInspector
 from .discovery import SystemInventory
 from .egress import routing_inventory
 from .firewall import inspect_firewall, network_checks, public_firewall
+from .host import HostEnvironment
 from .host_maintenance import HostMaintenance
 from .panel_access import access_status
 from .panels import PanelInspector
@@ -16,6 +17,7 @@ from .preflight import PrerequisiteInspector
 from .ssh_routes import exit_inventory
 from .tcp_tuning import TCPConfigurator
 from .tls_renewal import inspect_tls_listeners
+from .tunnel_forward import reverse_listener_ready
 from .tunnel_history import inspect_tunnel_history
 from .xray_template import saved_routing_inventory
 
@@ -63,25 +65,7 @@ class InstallationInspector:
         if capabilities.get("systemctl"):
             self.report["tls_listeners"] = inspect_tls_listeners(self.context)
             self.report["tunnels"] = [
-                {
-                    "name": t["name"],
-                    "host": t["host"],
-                    "ssh_port": t["ssh_port"],
-                    "local_port": t["local_port"],
-                    "target_port": t["target_port"],
-                    "active": self.context.status(
-                        ["systemctl", "is-active", "--quiet", self.context.unit(t["name"])]
-                    )
-                    == 0,
-                    "history": inspect_tunnel_history(
-                        self.context, self.context.unit(t["name"]), observed_at
-                    ),
-                    "enabled": self.context.status(
-                        ["systemctl", "is-enabled", "--quiet", self.context.unit(t["name"])]
-                    )
-                    == 0,
-                }
-                for t in self.context.node["tunnels"][:24]
+                self.tunnel_finding(t, observed_at) for t in self.context.node["tunnels"][:24]
             ]
             if self.context.payload.get("action") in {"check", "host_maintenance"}:
                 self.report["host_maintenance"] = HostMaintenance(self.context, self).inspect(
@@ -90,6 +74,39 @@ class InstallationInspector:
         self.publish()
         self.context.emit(message_text(MessageKey.INSPECTION_COMPLETED))
         return self.report
+
+    def tunnel_finding(self, tunnel, observed_at):
+        context = self.context
+        mode = tunnel.get("mode", "local")
+        unit = context.unit(tunnel["name"])
+        finding = {
+            "mode": mode,
+            "name": tunnel["name"],
+            "host": tunnel["host"],
+            "ssh_port": tunnel["ssh_port"],
+            "local_port": tunnel["local_port"],
+            "target_port": tunnel["target_port"],
+        }
+        if mode == "reverse_receiver":
+            return {
+                **finding,
+                "installed": False,
+                "active": reverse_listener_ready(
+                    context, HostEnvironment(context), tunnel["local_port"]
+                ),
+                "enabled": False,
+                "history": None,
+            }
+        installed = (
+            context.status(["test", "-f", context.policy["unit_directory"] + "/" + unit]) == 0
+        )
+        return {
+            **finding,
+            "installed": installed,
+            "active": context.status(["systemctl", "is-active", "--quiet", unit]) == 0,
+            "history": inspect_tunnel_history(context, unit, observed_at),
+            "enabled": context.status(["systemctl", "is-enabled", "--quiet", unit]) == 0,
+        }
 
     def publish(self):
         print(json.dumps({"report": self.report}), flush=True)

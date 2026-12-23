@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 
 from app.defaults import NODE_DEFAULTS as D
 from framework.messages import MessageKey
@@ -32,6 +32,7 @@ class TunnelTLS(StrictModel):
 class Tunnel(StrictModel):
     name: Slug
     host: Host
+    mode: Literal["local", "reverse_sender", "reverse_receiver"] = "local"
     user: User = D.tunnel_user
     ssh_port: Port = D.ssh_port
     local_port: Port = D.tunnel_local_port
@@ -41,6 +42,12 @@ class Tunnel(StrictModel):
     # First-contact trust is opt-in; changed keys are never automatically accepted.
     host_key_policy: Literal["strict", "accept-new"] = D.tunnel_host_key_policy
     tls: TunnelTLS | None = None
+
+    @model_validator(mode="after")
+    def valid_mode(self):
+        if self.mode != "local" and self.tls is not None:
+            raise ValueError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+        return self
 
     @field_validator("name")
     @classmethod

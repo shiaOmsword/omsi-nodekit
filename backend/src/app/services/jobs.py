@@ -169,13 +169,24 @@ class JobService:
             route = options["tunnel_route"]
             if route["kind"] == "tunnel" and route["name"] not in {t.name for t in node.tunnels}:
                 raise ValidationError(message_text(MessageKey.TUNNEL_ROUTE_INVALID))
+        if action in {JobAction.FRESH, JobAction.RESTORE} and any(
+            t.mode != "local" for t in node.tunnels
+        ):
+            raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if action in {JobAction.TUNNEL_SETUP, JobAction.TUNNEL_CONTROL}:
             names = options[str(action)].get("names", [])
-            if (
-                not names
-                or len(names) != len(set(names))
-                or not set(names) <= {t.name for t in node.tunnels}
-            ):
+            allowed = {
+                t.name
+                for t in node.tunnels
+                if (
+                    t.mode != "reverse_sender"
+                    if action == JobAction.TUNNEL_SETUP
+                    else t.mode == "reverse_sender"
+                    if options["tunnel_control"]["operation"] == "install"
+                    else t.mode != "reverse_receiver"
+                )
+            }
+            if not names or len(names) != len(set(names)) or not set(names) <= allowed:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if action == JobAction.TUNNEL_TLS:
             resolve_tls(
@@ -186,12 +197,12 @@ class JobService:
             )
             options = {**options, "source_revision": stored.revision}
         if action == JobAction.TUNNEL_RESTART:
-            available = {t.name for t in node.tunnels}
+            available = {t.name for t in node.tunnels if t.mode != "reverse_receiver"}
             names = options["tunnel_restart"].get("names", [])
             if not names or len(names) != len(set(names)) or not set(names) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_RESTART_REQUEST_INVALID))
         if action == JobAction.TUNNEL:
-            available = {t.name for t in node.tunnels}
+            available = {t.name for t in node.tunnels if t.mode != "reverse_sender"}
             tunnel = options["tunnel"]
             if tunnel["name"] not in available or not set(tunnel.get("members", [])) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))

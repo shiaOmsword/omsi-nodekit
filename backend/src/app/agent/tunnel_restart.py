@@ -42,6 +42,11 @@ class TunnelRestarter:
         old_content = old_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if old_content == forward.content:
             return None
+        # Reverse service configuration is never migrated on the wrong host.
+        if forward.mode != "local":
+            raise TunnelPreflightError(
+                message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=forward.unit)
+            )
 
         def rejected():
             return TunnelPreflightError(
@@ -67,8 +72,20 @@ class TunnelRestarter:
                 raise rejected()
             previous = matches[0]
             current = forward.tunnel
-            old = {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **previous}
-            new = {"host_key_policy": D.tunnel_host_key_policy, "tls": None, **current}
+            if previous.get("mode", "local") != "local":
+                raise rejected()
+            old = {
+                "host_key_policy": D.tunnel_host_key_policy,
+                "tls": None,
+                "mode": "local",
+                **previous,
+            }
+            new = {
+                "host_key_policy": D.tunnel_host_key_policy,
+                "tls": None,
+                "mode": "local",
+                **current,
+            }
             ssh = self.context.payload["runtime"]["tunnel_ssh"]
             policy = self.context.policy
             owned_content = render_tunnel_unit(saved["id"], old, policy, ssh)
@@ -254,7 +271,9 @@ class TunnelRestarter:
             or len(names) != len(set(names))
         ):
             raise RuntimeError(message_text(MessageKey.TUNNEL_RESTART_REQUEST_INVALID))
-        forwards = [TunnelForward(context, self.host, configured[name]) for name in names]
+        forwards = [
+            TunnelForward(context, self.host, configured[name], service_only=True) for name in names
+        ]
         for forward in forwards:
             self.preflight(forward)
         for forward in forwards:

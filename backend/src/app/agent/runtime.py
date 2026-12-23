@@ -64,6 +64,8 @@ class RemoteAgent:
                 raise RuntimeError(message_text(MessageKey.REMOTE_OPERATION_RUNNING)) from exc
             inspector = InstallationInspector(context)
             if action in {"fresh", "restore"}:
+                if any(t.get("mode", "local") != "local" for t in context.node["tunnels"]):
+                    raise RuntimeError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
                 if context.node["panel"]["installation"] != "managed":
                     raise RuntimeError(message_text(MessageKey.EXISTING_READ_ONLY))
                 report = inspector.inspect()

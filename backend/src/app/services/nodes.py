@@ -147,14 +147,25 @@ class NodeService:
             )
         if request.action in {JobAction.TUNNEL_SETUP, JobAction.TUNNEL_CONTROL}:
             names = (request.tunnel_setup or request.tunnel_control).names
-            if not set(names) <= {t.name for t in node.tunnels}:
+            allowed = {
+                t.name
+                for t in node.tunnels
+                if (
+                    t.mode != "reverse_sender"
+                    if request.action == JobAction.TUNNEL_SETUP
+                    else t.mode == "reverse_sender"
+                    if request.tunnel_control.operation == "install"
+                    else t.mode != "reverse_receiver"
+                )
+            }
+            if not set(names) <= allowed:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if request.action == JobAction.TUNNEL_RESTART:
-            available = {t.name for t in node.tunnels}
+            available = {t.name for t in node.tunnels if t.mode != "reverse_receiver"}
             if not set(request.tunnel_restart.names) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_RESTART_REQUEST_INVALID))
         if request.action == JobAction.TUNNEL:
-            available = {t.name for t in node.tunnels}
+            available = {t.name for t in node.tunnels if t.mode != "reverse_sender"}
             if request.tunnel.name not in available or not set(request.tunnel.members) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         plan = self.renderer.plan(node, request.action)

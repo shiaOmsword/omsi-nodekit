@@ -67,6 +67,8 @@ def create_bundle(context, database, inspector):
         if path.exists() or path.is_symlink():
             system["reference_files"][name] = base64.b64encode(safe_file(path, limit)).decode()
     for tunnel in context.node["tunnels"]:
+        if tunnel.get("mode") == "reverse_receiver":
+            continue
         system["tunnel_files"][tunnel["name"]] = {
             field: base64.b64encode(safe_file(Path(tunnel[field]), limit)).decode()
             for field in ("identity_file", "known_hosts_file")
@@ -105,8 +107,14 @@ class SystemRestorer:
         original_tunnels = {t["name"]: t for t in source.get("tunnels", [])}
         for tunnel in destination["tunnels"]:
             old = original_tunnels.get(tunnel["name"])
-            if not old or any(old.get(k) != tunnel.get(k) for k in ("host", "user", "ssh_port")):
+            if (
+                not old
+                or old.get("mode", "local") != tunnel.get("mode", "local")
+                or any(old.get(k) != tunnel.get(k) for k in ("host", "user", "ssh_port"))
+            ):
                 raise RuntimeError(message_text(MessageKey.SYSTEM_BACKUP_CONFLICT))
+            if tunnel.get("mode") == "reverse_receiver":
+                continue
             user = pwd.getpwnam(tunnel["user"])
             for field in ("identity_file", "known_hosts_file"):
                 path = Path(tunnel[field])

@@ -107,12 +107,16 @@ WantedBy=multi-user.target
             )
             files[name] = self.caddyfile(node)
         for index, tunnel in enumerate(node.tunnels):
+            if tunnel.mode == "reverse_receiver":
+                continue
             files[f"{self.policy.service_prefix}-{node.id}-{tunnel.name}.service"] = (
                 self.tunnel_unit(node, index)
             )
         return files
 
     def plan(self, node: Node, action: str) -> dict:
+        if action in {"fresh", "restore"} and any(t.mode != "local" for t in node.tunnels):
+            raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if action in {"fresh", "restore"} and node.panel.installation != "managed":
             raise ValidationError(message_text(MessageKey.EXISTING_READ_ONLY))
         if action in {"configure", "attach_caddy"} and (
