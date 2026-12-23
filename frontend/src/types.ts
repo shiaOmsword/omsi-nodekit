@@ -35,7 +35,7 @@ export type HostMaintenanceRequest =
 export interface JobOptions {
   host_maintenance?: HostMaintenanceRequest;
   tunnel_setup?: { names: string[]; outbound_tag: string; expected_fingerprint: string; balancer_tag?: string; fallback_tag?: string };
-  tunnel_control?: { names: string[]; operation: 'enable' | 'disable' };
+  tunnel_control?: { names: string[]; operation: 'install' | 'enable' | 'disable' };
   xray?: { operation: 'balancer'; expected_fingerprint: string; tag: string; members: string[]; fallback_tag: string }
     | { operation: 'route'; expected_fingerprint: string; balancer_tag: string; rule_index?: number; inbounds: { id: number; expected_fingerprint: string }[] };
   wireguard?: { operation: 'create' | 'restore'; remark: string; domain: string; port: number;
@@ -241,7 +241,9 @@ export interface TunnelHistory {
   windows: TunnelHistoryWindow[];
   recent_events?: { at: string; kind: string }[];
 }
+export type TunnelMode = 'local' | 'reverse_sender' | 'reverse_receiver';
 export interface TunnelConfig {
+  mode?: TunnelMode;
   name: string;
   host: string;
   ssh_port?: number;
@@ -251,6 +253,8 @@ export interface TunnelConfig {
   tls?: { port: number; server_name: string; ca_file?: string } | null;
 }
 export interface TunnelFinding {
+  mode?: TunnelMode;
+  installed?: boolean | null;
   name: string;
   host: string;
   ssh_port: number;

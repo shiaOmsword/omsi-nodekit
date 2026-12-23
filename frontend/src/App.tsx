@@ -667,6 +667,7 @@ export default function App() {
               const doc = parse(w.selected.yaml);
               if (!Array.isArray(doc.tunnels) || doc.tunnels.length !== 1) return;
               const base = doc.tunnels[0];
+              if (base.mode && base.mode !== 'local') return;
               const used = new Set([base.local_port, doc.panel?.port, doc.panel?.subscription_port,
                 ...(doc.deployment?.inbounds || []).map((i: {port: number}) => i.port)]);
               const copies = [2, 3].map((i) => {
