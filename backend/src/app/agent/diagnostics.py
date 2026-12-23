@@ -8,6 +8,7 @@ from framework.messages import text as message_text
 from .context import AgentContext
 from .host import HostEnvironment
 from .panel_access import panel_bind
+from .tunnel_forward import reverse_listener_ready
 
 
 class Diagnostics:
@@ -47,8 +48,15 @@ class Diagnostics:
         failures = []
         for tunnel in node["tunnels"]:
             unit = self.context.unit(tunnel["name"])
-            state = self.context.status(["systemctl", "is-active", "--quiet", unit])
-            if state or not self.host.port_open(tunnel["local_port"]):
+            mode = tunnel.get("mode", "local")
+            if mode == "reverse_receiver":
+                ready = reverse_listener_ready(self.context, self.host, tunnel["local_port"])
+            else:
+                port = tunnel["target_port" if mode == "reverse_sender" else "local_port"]
+                ready = self.context.status(
+                    ["systemctl", "is-active", "--quiet", unit]
+                ) == 0 and self.host.port_open(port)
+            if not ready:
                 failures.append(message_text(MessageKey.TUNNEL_FAILED, name=tunnel["name"]))
             else:
                 self.context.emit(message_text(MessageKey.TUNNEL_AVAILABLE, name=tunnel["name"]))

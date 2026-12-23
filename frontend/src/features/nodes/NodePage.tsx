@@ -124,7 +124,7 @@ export function NodePage({
   onTLSRenew: (port: number, expectedCA: string) => void;
   onTunnelRoutes: () => void;
   onBalancer: () => void;
-  onControlTunnels: (names: string[], operation: 'enable' | 'disable') => void;
+  onControlTunnels: (names: string[], operation: 'install' | 'enable' | 'disable') => void;
   onBenchmark: (profile: BenchmarkProfile) => void;
   onTCPTuning: (algorithm: 'bbr' | 'cubic', fingerprint: string) => void;
 }) {
@@ -150,6 +150,8 @@ export function NodePage({
   const locked = w.busy || !!runningJob || archived || w.dirty;
   const config = w.config;
   const sshTunnels: TunnelConfig[] = parse(node.yaml)?.tunnels || [];
+  const exitTunnels = sshTunnels.filter(t => t.mode !== 'reverse_sender');
+  const serviceTunnels = sshTunnels.filter(t => t.mode !== 'reverse_receiver');
   const sourceMatches =
     !!reportJob?.report &&
     reportJob.report.ssh_host === config?.ssh.host &&
@@ -537,30 +539,33 @@ export function NodePage({
         onRefresh={() => onPlan('check')} onRenew={onTLSRenew} />}
       {route.tab === 'tunnels' && <section className="card">
         <div className="section-heading">
-          <div><h2>SSH-туннели</h2><p>Отдельные процессы systemd, локальные TCP-порты и маршруты Xray. Состояние службы не равно проверке выхода.</p></div>
+          <div><h2>SSH-туннели</h2><p>Прямые SSH и обратные SSH: служба на инициаторе, loopback-порт на принимающей ноде. Состояние службы не равно проверке выхода.</p></div>
           <div className="row-actions">
-            {sshTunnels.length === 1 && <Button disabled={locked} onClick={onPreparePool}>Подготовить 3 в YAML</Button>}
+            {sshTunnels.length === 1 && (!sshTunnels[0].mode || sshTunnels[0].mode === 'local') && <Button disabled={locked} onClick={onPreparePool}>Подготовить 3 в YAML</Button>}
             <Button disabled={locked} onClick={() => onPlan('check')}>Обновить</Button>
-            <Button disabled={locked || !canDeploy || !sshTunnels.length} onClick={() => onRestartTunnels(sshTunnels.map(t => t.name))}>Перезапустить все</Button>
+            <Button disabled={locked || !canDeploy || !serviceTunnels.length} onClick={() => onRestartTunnels(serviceTunnels.map(t => t.name))}>Перезапустить все</Button>
             <Button disabled={locked || !canDeploy || !report?.routing?.readable} onClick={onBalancer}>Создать балансировщик</Button>
             <Button disabled={locked || !canDeploy || !report?.routing?.balancers.length} onClick={onTunnelRoutes}>Настроить маршрут</Button>
-            <Button disabled={locked || !canDeploy || !report?.routing?.readable} onClick={onTunnel}>Один туннель</Button>
-            <Button variant="primary" disabled={locked || !canDeploy || !report?.routing?.readable || !sshTunnels.length} onClick={onTunnelPool}>Поднять пул</Button>
+            <Button disabled={locked || !canDeploy || !report?.routing?.readable || !exitTunnels.length} onClick={onTunnel}>Один туннель</Button>
+            <Button variant="primary" disabled={locked || !canDeploy || !report?.routing?.readable || !exitTunnels.length} onClick={onTunnelPool}>Поднять пул</Button>
           </div>
         </div>
         <div className="card-content">
           {!sshTunnels.length ? <EmptyState title="Нет туннелей в YAML" description="Добавь tunnels в конфигурации ноды: host, ssh_port, local_port, target_port, identity_file, known_hosts_file." /> :
-            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>Транспорт</th><th>Локальный порт → выход</th><th>Ключ сервера</th><th>Systemd</th><th>Действия</th></tr></thead><tbody>
+            <div className="table-scroll"><table className="data-table"><thead><tr><th>Туннель</th><th>Транспорт</th><th>Порт входа → порт выхода</th><th>Ключ сервера</th><th>Состояние</th><th>Действия</th></tr></thead><tbody>
               {sshTunnels.map((t) => { const live = report?.tunnels?.find((item) => item.name === t.name);
                 return <tr key={t.name}><td><strong>{t.name}</strong></td><td><code>{tunnelEndpoint(t, live?.ssh_port)}</code></td>
                   <td><code>127.0.0.1:{t.local_port} → 127.0.0.1:{t.target_port}</code></td>
-                  <td>{t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
-                  <td>{live ? `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
-                  <td><div className="row-actions"><Button small disabled={locked || !canDeploy} onClick={() => onRestartTunnels([t.name])}>Перезапустить</Button>
-                  <Button small disabled={locked || !canDeploy} onClick={() => onTunnelTLS(t.name)}>SSH-TLS</Button>
-                  <Button small disabled={locked || !canDeploy || !live} onClick={() => onControlTunnels([t.name], live?.active || live?.enabled ? 'disable' : 'enable')}>{live?.active || live?.enabled ? 'Выключить' : 'Включить'}</Button></div></td></tr>; })}
+                  <td>{t.mode === 'reverse_receiver' ? 'На инициаторе' : t.host_key_policy === 'accept-new' ? 'Автодоверие при первом подключении' : 'Только известный ключ'}</td>
+                  <td>{live ? t.mode === 'reverse_receiver' ? (live.active ? 'Loopback доступен' : 'Loopback недоступен') : `${live.active ? 'Служба активна' : 'Не запущена'} · автозапуск ${live.enabled ? 'вкл' : 'выкл'}` : 'Нет свежей проверки'}</td>
+                  <td><div className="row-actions">{t.mode === 'reverse_receiver' ? <span>Управление на инициаторе</span> : <>
+                  {t.mode === 'reverse_sender' && !live?.installed ? <Button small disabled={locked || !canDeploy} onClick={() => onControlTunnels([t.name], 'install')}>Установить reverse SSH</Button> : <>
+                    <Button small disabled={locked || !canDeploy} onClick={() => onRestartTunnels([t.name])}>Перезапустить</Button>
+                    {(!t.mode || t.mode === 'local') && <Button small disabled={locked || !canDeploy} onClick={() => onTunnelTLS(t.name)}>SSH-TLS</Button>}
+                    <Button small disabled={locked || !canDeploy || !live} onClick={() => onControlTunnels([t.name], live?.active || live?.enabled ? 'disable' : 'enable')}>{live?.active || live?.enabled ? 'Выключить' : 'Включить'}</Button>
+                  </>}</>}</div></td></tr>; })}
             </tbody></table></div>}
-          {sshTunnels.length > 0 && <TunnelHistoryPanel tunnels={(report?.tunnels || []).filter(t => sshTunnels.some(configured => configured.name === t.name))} observedAt={report?.observed_at} />}
+          {sshTunnels.length > 0 && <TunnelHistoryPanel tunnels={(report?.tunnels || []).filter(t => serviceTunnels.some(configured => configured.name === t.name))} observedAt={report?.observed_at} />}
           <div className="report-section"><h3>Балансировщики Xray</h3>
             {!report?.routing?.readable ? <p>Обнови обнаружение для чтения сохранённой конфигурации.</p> : !report.routing.balancers.length ? <p>Балансировщики не найдены.</p> :
               <div className="table-scroll"><table className="data-table"><thead><tr><th>Тег</th><th>Стратегия</th><th>Участники</th><th>Fallback</th></tr></thead><tbody>

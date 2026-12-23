@@ -73,6 +73,8 @@ export function downloadLog(job: JobDetail) {
 
 export function tunnelEndpoint(tunnel: TunnelConfig, fallbackPort = 22): string {
   const sshPort = tunnel.ssh_port ?? fallbackPort;
+  if (tunnel.mode === 'reverse_sender') return `Reverse SSH → ${tunnel.host}:${sshPort}`;
+  if (tunnel.mode === 'reverse_receiver') return `Reverse SSH ← ${tunnel.host}`;
   return tunnel.tls
     ? `SSH-TLS · ${tunnel.host}:${tunnel.tls.port} → SSH:${sshPort}`
     : `${tunnel.host}:${sshPort}`;

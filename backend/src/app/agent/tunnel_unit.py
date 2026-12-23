@@ -3,6 +3,8 @@
 import shlex
 
 from app.defaults import NODE_DEFAULTS as D
+from framework.messages import MessageKey
+from framework.messages import text as message_text
 
 from .tunnel_tls import tls_proxy_command
 
@@ -54,10 +56,13 @@ def destination(tunnel):
 
 
 def render_tunnel_unit(node_id, tunnel, policy, ssh):
+    reverse = tunnel.get("mode") == "reverse_sender"
+    if tunnel.get("mode") == "reverse_receiver":
+        raise ValueError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
     command = shlex.join(
         [
             *ssh_arguments(tunnel, policy, ssh),
-            "-L",
+            *(["-f", "-R"] if reverse else ["-L"]),
             f"127.0.0.1:{tunnel['local_port']}:127.0.0.1:{tunnel['target_port']}",
             destination(tunnel),
         ]
@@ -69,7 +74,7 @@ After=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-Type=simple
+Type={"forking" if reverse else "simple"}
 User={tunnel["user"]}
 ExecStart={command}
 Restart=always

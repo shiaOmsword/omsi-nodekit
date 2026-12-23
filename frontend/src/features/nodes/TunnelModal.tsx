@@ -11,7 +11,7 @@ export interface TunnelModalProps {
 }
 
 export function TunnelModal({ record, report, busy, error, onClose, onPreview, pool = false }: TunnelModalProps & { pool?: boolean }) {
-  const tunnels: TunnelConfig[] = parse(record.yaml)?.tunnels || [];
+  const tunnels = ((parse(record.yaml)?.tunnels || []) as TunnelConfig[]).filter(t => t.mode !== 'reverse_sender');
   const routing = report.routing;
   const outbounds = (routing?.outbounds || []).filter(o => o.protocol === 'vless');
   const [values, setValues] = useState<FormValues>({

@@ -187,6 +187,8 @@ class TunnelHistoryFinding(Entity):
 
 
 class TunnelFinding(Entity):
+    mode: Literal["local", "reverse_sender", "reverse_receiver"] = "local"
+    installed: bool | None = None
     name: str
     host: str
     ssh_port: int

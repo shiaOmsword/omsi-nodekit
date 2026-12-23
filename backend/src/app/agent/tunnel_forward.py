@@ -1,5 +1,6 @@
 """An owned loopback-only systemd SSH forward, with reversible activation."""
 
+import re
 from pathlib import Path, PurePosixPath
 
 from app.defaults import NODE_DEFAULTS as D
@@ -10,17 +11,61 @@ from .tunnel_errors import TunnelPreflightError
 from .tunnel_tls import require_tls_prerequisites
 
 
+def reverse_listener_ready(context, host, port):
+    """A reverse listener is usable only on IPv4 loopback, not a public interface."""
+    try:
+        output = context.command(["ss", "-H", "-ltnp", "sport", "=", f":{port}"])
+        lines = [line for line in output.splitlines() if line.strip()]
+        return (
+            len(lines) == 1
+            and lines[0].split()[3] == f"127.0.0.1:{port}"
+            and re.search(r'users:\(\("sshd(?:-session)?",', lines[0]) is not None
+            and host.port_open(port)
+        )
+    except (RuntimeError, IndexError):
+        return False
+
+
 class TunnelForward:
-    def __init__(self, context, host, tunnel):
+    def __init__(self, context, host, tunnel, *, service_only=False):
         self.context, self.host, self.tunnel = context, host, tunnel
         self.unit = context.unit(tunnel["name"])
         self.path = Path(context.policy["unit_directory"]) / self.unit
-        self.content = context.payload["files"][self.unit]
+        self.mode = tunnel.get("mode", "local")
+        if (service_only and self.mode == "reverse_receiver") or (
+            not service_only and self.mode == "reverse_sender"
+        ):
+            raise TunnelPreflightError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+        self.content = (
+            None if self.mode == "reverse_receiver" else context.payload["files"][self.unit]
+        )
         self.created = self.touched = False
         self.active = self.enabled = False
 
-    def preflight(self, *, require_installed=False, expected_content=None, require_free_port=False):
+    def preflight(
+        self,
+        *,
+        require_installed=False,
+        expected_content=None,
+        require_free_port=False,
+        require_target=True,
+    ):
         context, tunnel = self.context, self.tunnel
+        if self.mode == "reverse_receiver":
+            # Never adopt or overwrite an old direct unit under the same name.
+            if (
+                self.path.is_symlink()
+                or self.path.exists()
+                or context.command(
+                    ["systemctl", "show", "-p", "FragmentPath", "--value", self.unit]
+                )
+            ):
+                raise TunnelPreflightError(
+                    message_text(MessageKey.TUNNEL_UNIT_CHANGED, unit=self.unit)
+                )
+            if not self.ready():
+                raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_NOT_READY))
+            return
         expected = self.content if expected_content is None else expected_content
         if self.path.is_symlink() or (
             self.path.exists() and self.path.read_text(encoding="utf-8") != expected
@@ -51,6 +96,12 @@ class TunnelForward:
                 raise TunnelPreflightError(
                     message_text(MessageKey.TUNNEL_RESTART_DRIFT, unit=self.unit)
                 )
+
+        if self.mode == "reverse_sender" and not require_target:
+            # Stopping an owned service must work even when its key or local target is gone.
+            self.enabled = context.status(["systemctl", "is-enabled", "--quiet", self.unit]) == 0
+            self.active = context.status(["systemctl", "is-active", "--quiet", self.unit]) == 0
+            return
 
         def require_permission(flag, path, key=MessageKey.TUNNEL_KEY_UNREADABLE):
             try:
@@ -86,6 +137,10 @@ class TunnelForward:
             require_permission("-r", known_hosts)
         self.enabled = context.status(["systemctl", "is-enabled", "--quiet", self.unit]) == 0
         self.active = context.status(["systemctl", "is-active", "--quiet", self.unit]) == 0
+        if self.mode == "reverse_sender":
+            if require_target and not self.host.port_open(tunnel["target_port"]):
+                raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_NOT_READY))
+            return
         if not self.active or require_free_port:
             try:
                 self.host.require_endpoint(tunnel["local_port"], "127.0.0.1")
@@ -95,6 +150,9 @@ class TunnelForward:
                 ) from exc
 
     def start(self):
+        if self.mode == "reverse_receiver":
+            self.preflight()
+            return
         if self.path.is_symlink() or (
             self.path.exists() and self.path.read_text(encoding="utf-8") != self.content
         ):
@@ -109,11 +167,16 @@ class TunnelForward:
         self.context.command(["systemctl", "enable", "--now", self.unit])
 
     def ready(self):
+        if self.mode == "reverse_receiver":
+            return reverse_listener_ready(self.context, self.host, self.tunnel["local_port"])
+        port = self.tunnel["target_port" if self.mode == "reverse_sender" else "local_port"]
         return self.context.status(
             ["systemctl", "is-active", "--quiet", self.unit]
-        ) == 0 and self.host.port_open(self.tunnel["local_port"])
+        ) == 0 and self.host.port_open(port)
 
     def restart(self):
+        if self.mode == "reverse_receiver":
+            raise TunnelPreflightError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         self.preflight(require_installed=True)
         self.context.command(["systemctl", "restart", self.unit])
 

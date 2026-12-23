@@ -21,6 +21,7 @@ def resolve_tls(nodes, factory, node, request):
         or stored.state == NodeState.ARCHIVED
         or exit_node.id == node.id
         or not target
+        or target.mode != "local"
         or target.host.lower() != exit_node.ssh.host.lower()
     ):
         raise ValidationError(message_text(MessageKey.TLS_SETUP_INVALID))
@@ -28,6 +29,7 @@ def resolve_tls(nodes, factory, node, request):
         sibling = tunnels.get(request.reuse_name)
         if (
             not sibling
+            or sibling.mode != "local"
             or not sibling.tls
             or sibling.host.lower() != target.host.lower()
             or sibling.ssh_port != target.ssh_port

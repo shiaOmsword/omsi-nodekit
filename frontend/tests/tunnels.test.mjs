@@ -47,3 +47,13 @@ test('SSH-TLS preparation shows the outer TLS port and the separate SSH port', (
   const html = renderToStaticMarkup(React.createElement(TunnelModal, { ...common, record: tlsRecord, report, onPreview: noop }));
   assert.ok(html.includes('SSH-TLS') && html.includes('203.0.113.20:4443') && html.includes('SSH:2222'));
 });
+
+test('reverse receiver can join Xray exits, sender is not offered for Xray routing', () => {
+  const reverseRecord = { ...record, yaml: stringify({ tunnels: [
+    { name: 'reverse-sender', mode: 'reverse_sender', host: '203.0.113.30', local_port: 18443, target_port: 19620 },
+    { name: 'reverse-receiver', mode: 'reverse_receiver', host: '203.0.113.40', local_port: 18443, target_port: 19620 },
+  ] }) };
+  const html = renderToStaticMarkup(React.createElement(TunnelModal, { ...common, record: reverseRecord, report, onPreview: noop }));
+  assert.ok(html.includes('Reverse SSH') && html.includes('reverse-receiver') && html.includes('127.0.0.1:18443'));
+  assert.ok(!html.includes('reverse-sender') && !html.includes('203.0.113.30'));
+});

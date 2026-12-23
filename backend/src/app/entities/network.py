@@ -295,7 +295,7 @@ class TLSRenewRequest(StrictModel):
 
 
 class TunnelControlRequest(TunnelRestartRequest):
-    operation: Literal["enable", "disable"]
+    operation: Literal["install", "enable", "disable"]
 
 
 class TunnelSetupRequest(TunnelRestartRequest):

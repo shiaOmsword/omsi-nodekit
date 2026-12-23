@@ -270,7 +270,7 @@ class HostMaintenance:
             missing = not path.exists() and not path.is_symlink()
             raw = None if missing else read_private(path, self.maximum)
             ports = forwarding_ports(raw, self.context.policy["remote_ssh_binary"]) if raw else []
-            if old and NAME.fullmatch(name):
+            if old and old.get("mode") != "reverse_receiver" and NAME.fullmatch(name):
                 expected = render_tunnel_unit(
                     self.context.node["id"],
                     old,
@@ -278,8 +278,10 @@ class HostMaintenance:
                     self.context.payload["runtime"]["tunnel_ssh"],
                 )
                 result["owned"] = raw == expected.encode()
-                old_port = old["local_port"]
-                if not isinstance(old_port, int) or not 1 <= old_port <= 65535:
+                old_port = old["local_port"] if old.get("mode") != "reverse_sender" else None
+                if old_port is not None and (
+                    not isinstance(old_port, int) or not 1 <= old_port <= 65535
+                ):
                     raise ValueError()
             else:
                 old_port = None
