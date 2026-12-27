@@ -1,3 +1,4 @@
+import copy
 import json
 
 from framework.messages import MessageKey
@@ -25,7 +26,8 @@ class TunnelSetup(XrayConfigurator):
             raise TunnelPreflightError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         self.stage("SSH resources and saved Xray template")
         change = XrayChange(self, base, request["expected_fingerprint"])
-        proposed = change.original
+        proposed = copy.deepcopy(change.original)
+        reverse_outbounds = context.payload["options"].get("reverse_outbounds", {})
         records, outbounds, forwards = [], [], []
         pooled = {}
         for pool_path in sorted(base.glob("pool-*.json"))[:100]:
@@ -63,9 +65,17 @@ class TunnelSetup(XrayConfigurator):
                     for s in b.get("selector", [])
                 ):
                     raise TunnelPreflightError(message_text(MessageKey.XRAY_SELECTOR_CONFLICT))
-                proposed, outbound, _ = routed_template(
-                    proposed, request["outbound_tag"], tunnel, tag, None
-                )
+                if name in reverse_outbounds:
+                    if tunnel.get("mode") != "reverse_receiver" or any(
+                        o.get("tag") == tag for o in proposed["outbounds"]
+                    ):
+                        raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_OWNERSHIP))
+                    outbound = loopback_outbound(reverse_outbounds[name], tag, tunnel["local_port"])
+                    proposed["outbounds"].append(outbound)
+                else:
+                    proposed, outbound, _ = routed_template(
+                        proposed, request["outbound_tag"], tunnel, tag, None
+                    )
                 records.append(
                     (
                         path,
@@ -79,6 +89,14 @@ class TunnelSetup(XrayConfigurator):
                         },
                     )
                 )
+            if (
+                name in reverse_outbounds
+                and loopback_outbound(
+                    reverse_outbounds[name], outbound["tag"], tunnel["local_port"]
+                )
+                != outbound
+            ):
+                raise TunnelPreflightError(message_text(MessageKey.TUNNEL_ROUTE_OWNERSHIP))
             if [o for o in proposed["outbounds"] if o.get("tag") == outbound["tag"]] != [
                 outbound
             ] or loopback_outbound(outbound, outbound["tag"], tunnel["local_port"]) != outbound:

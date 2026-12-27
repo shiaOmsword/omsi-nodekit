@@ -37,7 +37,7 @@ test('YAML editing preserves string sudo passwords and unrelated settings', () =
   assert.deepEqual(roundTrip.tunnels, config.tunnels);
 });
 test('invalid config roots are rejected instead of silently becoming a node', () => {
-  for (const text of ['null', '[]', 'name: missing-ssh']) assert.throws(() => readConfig(text));
+  for (const text of ['null', '[]', 'name: missing-ssh', 'ssh: []', 'ssh: {}\ntunnels: {}', 'ssh: {}\ntunnels: [null]']) assert.throws(() => readConfig(text));
 });
 test('server timestamps handle naive UTC and already qualified values', () => {
   assert.equal(timestamp('2026-10-30 15:00:00').toISOString(), '2026-10-30T15:00:00.000Z');

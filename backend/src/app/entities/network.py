@@ -299,6 +299,7 @@ class TunnelControlRequest(TunnelRestartRequest):
 
 
 class TunnelSetupRequest(TunnelRestartRequest):
+    peer_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     expected_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     outbound_tag: str = Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9_.-]+$")
     balancer_tag: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,120}$")

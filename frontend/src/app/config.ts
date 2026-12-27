@@ -1,5 +1,5 @@
 import { parse, stringify } from 'yaml';
-import type { DeploymentTarget, Installation } from '../types';
+import type { DeploymentTarget, Installation, TunnelConfig } from '../types';
 
 export interface PanelAccessConfig {
   mode: 'disabled' | 'basic_auth' | 'ip_allowlist';
@@ -29,19 +29,28 @@ export interface NodeConfig {
   };
   caddy?: { panel_access?: PanelAccessConfig; enabled?: boolean; domain?: string; https_port?: number; tls_mode?: 'acme' | 'internal'; [key: string]: unknown };
   deployment?: DeploymentTarget | null;
+  tunnels?: TunnelConfig[];
   [key: string]: unknown;
 }
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 export function readConfig(text: string): NodeConfig {
   const data = parse(text, { maxAliasCount: 100 });
   if (
-    !data ||
-    typeof data !== 'object' ||
-    Array.isArray(data) ||
-    !data.ssh ||
-    typeof data.ssh !== 'object'
+    !isMapping(data) ||
+    !isMapping(data.ssh) ||
+    (data.tunnels !== undefined &&
+      (!Array.isArray(data.tunnels) || data.tunnels.some(t => !isMapping(t)))) ||
+    (data.reverse_links !== undefined && (!Array.isArray(data.reverse_links) || data.reverse_links.some(t => !isMapping(t)))) ||
+    (data.panel !== undefined && !isMapping(data.panel)) ||
+    (data.caddy !== undefined && !isMapping(data.caddy)) ||
+    (data.deployment != null && (!isMapping(data.deployment) ||
+      (data.deployment.inbounds !== undefined && !Array.isArray(data.deployment.inbounds))))
   )
     throw new Error('Некорректная конфигурация ноды');
-  return data as NodeConfig;
+  return data as unknown as NodeConfig;
 }
 export function writeConfig(config: NodeConfig) {
   return stringify(config, { lineWidth: 0 });

@@ -34,7 +34,7 @@ export type HostMaintenanceRequest =
   | { operation: 'vacuum_journal' };
 export interface JobOptions {
   host_maintenance?: HostMaintenanceRequest;
-  tunnel_setup?: { names: string[]; outbound_tag: string; expected_fingerprint: string; balancer_tag?: string; fallback_tag?: string };
+  tunnel_setup?: { names: string[]; outbound_tag: string; peer_revision?: string; expected_fingerprint: string; balancer_tag?: string; fallback_tag?: string };
   tunnel_control?: { names: string[]; operation: 'install' | 'enable' | 'disable' };
   xray?: { operation: 'balancer'; expected_fingerprint: string; tag: string; members: string[]; fallback_tag: string }
     | { operation: 'route'; expected_fingerprint: string; balancer_tag: string; rule_index?: number; inbounds: { id: number; expected_fingerprint: string }[] };

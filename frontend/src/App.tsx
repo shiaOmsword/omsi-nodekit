@@ -326,7 +326,7 @@ export default function App() {
           action: context.action,
           revision: context.plan!.revision,
           backup_id: ['restore', 'client_import', 'system_restore', 'wireguard'].includes(context.action) ? context.backupId : null,
-          ...context.options,
+          ...(context.options?.tunnel_setup?.outbound_tag === 'nodekit-auto-reverse' ? context.plan!.options : context.options),
         }),
       });
       await w.refresh();
