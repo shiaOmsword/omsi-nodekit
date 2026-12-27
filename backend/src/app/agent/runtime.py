@@ -22,6 +22,7 @@ from .host_maintenance import HostMaintenance
 from .inbound_manager import InboundManager
 from .inspection import InstallationInspector
 from .network_benchmark import NetworkBenchmark
+from .reverse_exit import prepare_reverse_exit
 from .subscription_maintenance import SubscriptionMaintenanceAgent
 from .subscriptions import SubscriptionDiagnostics
 from .system_backup import SystemRestorer, create_bundle
@@ -162,6 +163,10 @@ class RemoteAgent:
                         inspector.inspect()
                     except Exception:
                         context.emit(message_text(MessageKey.TLS_SETUP_INVENTORY), "warning")
+            elif action == "reverse_exit_prepare":
+                inspector.inspect()
+                outbound = prepare_reverse_exit(context, self.host, self.database, inspector, base)
+                print(json.dumps({"reverse_outbound": outbound}), flush=True)
             elif action == "tunnel_tls_listener":
                 listener = TLSListener(context, self.host)
                 certificate = listener.apply()

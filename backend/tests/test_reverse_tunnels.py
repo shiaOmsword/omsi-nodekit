@@ -111,3 +111,36 @@ def test_failed_reverse_start_rolls_back_service_and_manifest(operation, monkeyp
     assert not operation.unit.exists()
     assert path.read_bytes() == original
     assert not operation.state.active and not operation.state.enabled
+
+
+def test_receiver_prepares_auto_outbound_without_manual_template(operation, monkeypatch):
+    from app.agent import tunnel_manager
+    from app.agent.tunnel_setup import TunnelSetup
+    from app.agent.xray_template import fingerprint
+
+    context, tunnel = configure_receiver(operation, monkeypatch)
+    manager = TunnelSetup(
+        context, operation.manager.host, operation.manager.database, operation.manager.inspector
+    )
+    monkeypatch.setattr("app.agent.xray_change.managed_api", tunnel_manager.managed_api)
+    monkeypatch.setattr(manager, "probe", lambda *a: None)
+    monkeypatch.setattr(manager, "verify", lambda *a, **k: None)
+    monkeypatch.setattr(manager, "verify_return_traffic", lambda *a: None)
+    original = copy.deepcopy(operation.state.config)
+    source = next(o for o in original["outbounds"] if o["tag"] == "exit")
+    context.payload["options"] = {
+        "tunnel_setup": {
+            "names": [tunnel["name"]],
+            "outbound_tag": "nodekit-auto-reverse",
+            "expected_fingerprint": fingerprint(original),
+        },
+        "reverse_outbounds": {tunnel["name"]: source},
+    }
+    manager.apply(operation.owned.base)
+    assert len(operation.state.config["outbounds"]) == len(original["outbounds"]) + 1
+    assert operation.state.config["routing"] == original["routing"]
+    assert (
+        operation.state.config["outbounds"][-1]["settings"]["vnext"][0]["port"]
+        == tunnel["local_port"]
+    )
+    assert not operation.unit.exists()

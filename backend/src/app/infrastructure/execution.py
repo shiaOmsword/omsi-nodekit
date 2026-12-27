@@ -139,6 +139,15 @@ class SSHNodeExecutor(NodeExecutor):
                     if len(line.encode("utf-8")) > self.settings.discovery.metadata_bytes:
                         raise InfrastructureError(message_text(MessageKey.INSPECTION_TOO_LARGE))
                     yield ExecutionEvent(report=InstallationReport.model_validate(event["report"]))
+                elif "reverse_outbound" in event:
+                    if (
+                        action != "reverse_exit_prepare"
+                        or set(event) != {"reverse_outbound"}
+                        or len(line.encode("utf-8")) > 16384
+                        or not isinstance(event["reverse_outbound"], dict)
+                    ):
+                        raise InfrastructureError(message_text(MessageKey.REMOTE_EVENT_INVALID))
+                    yield ExecutionEvent(reverse_outbound=event["reverse_outbound"])
                 elif "certificate" in event:
                     if (
                         action != "tunnel_tls_listener"

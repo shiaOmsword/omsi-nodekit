@@ -43,6 +43,7 @@ export function readConfig(text: string): NodeConfig {
     !isMapping(data.ssh) ||
     (data.tunnels !== undefined &&
       (!Array.isArray(data.tunnels) || data.tunnels.some(t => !isMapping(t)))) ||
+    (data.reverse_links !== undefined && (!Array.isArray(data.reverse_links) || data.reverse_links.some(t => !isMapping(t)))) ||
     (data.panel !== undefined && !isMapping(data.panel)) ||
     (data.caddy !== undefined && !isMapping(data.caddy)) ||
     (data.deployment != null && (!isMapping(data.deployment) ||

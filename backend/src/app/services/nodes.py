@@ -8,6 +8,7 @@ from framework.messages import text as message_text
 
 from .backups import BackupService
 from .keys import SSHKeyService
+from .reverse_links import resolve_reverse
 from .tunnel_tls import resolve_tls
 
 
@@ -169,6 +170,16 @@ class NodeService:
             if request.tunnel.name not in available or not set(request.tunnel.members) <= available:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         plan = self.renderer.plan(node, request.action)
+        if request.action == JobAction.TUNNEL_SETUP:
+            pair = resolve_reverse(self.nodes, self.factory, node, options["tunnel_setup"])
+            if pair:
+                sender, tunnel, inbound, revision = pair
+                options["tunnel_setup"]["peer_revision"] = revision
+                plan["steps"].insert(
+                    0,
+                    f"Reverse SSH: {sender.id}/{inbound.name} → {node.id}; "
+                    f"prepare loopback inbound and {tunnel.name} SSH service before outbound.",
+                )
         if request.action == JobAction.TLS_RENEW:
             plan["steps"].append(
                 message_text(MessageKey.TLS_RENEW_SELECTION, port=request.tls_renew.port)

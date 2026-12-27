@@ -29,12 +29,25 @@ from app.ports import (
     SSHKeyFiles,
     SSHKeyRepository,
 )
-from app.services import BackupService, ExecuteJob, JobService, NodeService, SSHKeyService
+from app.services import (
+    BackupService,
+    ExecuteJob,
+    JobService,
+    NodeService,
+    SSHKeyService,
+)
 from app.services.discovery_config import DiscoveryConfigService
+from app.services.reverse_links import ReverseLinkOperation
 from app.services.tunnel_tls import TunnelTLSOperation
 from framework.database import SQLiteDatabase, SQLiteSnapshots
 from framework.entities import EntityFactory, JsonCodec, YamlCodec
-from framework.network import CommandRunner, KeyOptions, OpenSSHKeys, SSHClient, SSHOptions
+from framework.network import (
+    CommandRunner,
+    KeyOptions,
+    OpenSSHKeys,
+    SSHClient,
+    SSHOptions,
+)
 from framework.routing import ExceptionHandlers, RouterFactory
 from framework.tasks import TaskScheduler, ThreadTaskScheduler
 from framework.utils import EnvironmentSecrets, PrivateFiles
@@ -105,6 +118,7 @@ def build_container(settings: Settings, *, overrides: dict | None = None) -> pun
         BackupService,
         ExecuteJob,
         TunnelTLSOperation,
+        ReverseLinkOperation,
         JobService,
         NodeService,
         DiscoveryConfigService,

@@ -10,6 +10,7 @@ from framework.messages import text as message_text
 from framework.tasks import TaskScheduler
 
 from .backups import BackupService
+from .reverse_links import AUTO_REVERSE, ReverseLinkOperation, resolve_reverse
 from .tunnel_tls import TunnelTLSOperation, resolve_tls
 
 logger = logging.getLogger("nodekit.jobs")
@@ -22,11 +23,13 @@ class ExecuteJob:
         executor: NodeExecutor,
         backups: BackupService,
         tunnel_tls: TunnelTLSOperation,
+        reverse_links: ReverseLinkOperation,
     ):
         self.jobs = jobs
         self.executor = executor
         self.backups = backups
         self.tunnel_tls = tunnel_tls
+        self.reverse_links = reverse_links
 
     def run(self, job: Job, node, backup_id: str | None, options=None):
         received = None
@@ -46,6 +49,11 @@ class ExecuteJob:
                     content = database_content(content, self.backups.limits.backup_bytes)
                 if job.action == JobAction.TUNNEL_TLS:
                     execution = self.tunnel_tls.run(node, options)
+                elif (
+                    job.action == JobAction.TUNNEL_SETUP
+                    and options["tunnel_setup"]["outbound_tag"] == AUTO_REVERSE
+                ):
+                    execution = self.reverse_links.run(node, options)
                 else:
                     execution = (
                         self.executor.execute(node, job.action, content, options)
@@ -70,7 +78,7 @@ class ExecuteJob:
                             else f"{node.id}-x-ui.db",
                             node,
                         ).id
-                    elif event.certificate is not None:
+                    elif event.certificate is not None or event.reverse_outbound is not None:
                         raise InfrastructureError(message_text(MessageKey.REMOTE_EVENT_INVALID))
                     else:
                         self.jobs.append_event(
@@ -188,6 +196,13 @@ class JobService:
             }
             if not names or len(names) != len(set(names)) or not set(names) <= allowed:
                 raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+        if (
+            action == JobAction.TUNNEL_SETUP
+            and options["tunnel_setup"]["outbound_tag"] == AUTO_REVERSE
+        ):
+            if not options["tunnel_setup"].get("peer_revision"):
+                raise ValidationError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
+            resolve_reverse(self.nodes, self.factory, node, options["tunnel_setup"])
         if action == JobAction.TUNNEL_TLS:
             resolve_tls(
                 self.nodes,

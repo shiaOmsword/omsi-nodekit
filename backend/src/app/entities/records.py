@@ -132,13 +132,20 @@ class ExecutionEvent(Entity):
     level: str = "info"
     backup: bytes | None = None
     certificate: str | None = Field(default=None, max_length=16384)
+    reverse_outbound: dict | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def one_kind(self):
         if (
             sum(
                 value is not None
-                for value in (self.message, self.backup, self.report, self.certificate)
+                for value in (
+                    self.message,
+                    self.backup,
+                    self.report,
+                    self.certificate,
+                    self.reverse_outbound,
+                )
             )
             != 1
         ):

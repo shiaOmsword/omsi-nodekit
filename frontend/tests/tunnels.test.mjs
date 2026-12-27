@@ -57,3 +57,14 @@ test('reverse receiver can join Xray exits, sender is not offered for Xray routi
   assert.ok(html.includes('Reverse SSH') && html.includes('reverse-receiver') && html.includes('127.0.0.1:18443'));
   assert.ok(!html.includes('reverse-sender') && !html.includes('203.0.113.30'));
 });
+
+test('linked reverse receiver offers automatic provisioning without any existing VLESS outbound', () => {
+  const linked = { ...record, yaml: stringify({
+    tunnels: [{ name: 'pl', mode: 'reverse_receiver', host: '203.0.113.20', local_port: 15443, target_port: 19620 }],
+    reverse_links: [{ receiver: 'pl', sender_node: 'pol', sender_tunnel: 'ru', inbound: 'ru-exit' }],
+  }) };
+  const withoutVless = { ...report, routing: { ...report.routing, outbounds: [{ tag: 'direct', protocol: 'freedom' }] } };
+  const html = renderToStaticMarkup(React.createElement(TunnelModal, { ...common, record: linked, report: withoutVless, onPreview: noop }));
+  assert.match(html, /value="nodekit-auto-reverse" selected=""/);
+  assert.match(html, /Автоматически создать reverse inbound и outbound/);
+});

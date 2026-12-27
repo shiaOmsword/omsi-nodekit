@@ -15,6 +15,13 @@ from .ssh import SSH
 from .tunnel import Tunnel
 
 
+class ReverseLink(StrictModel):
+    receiver: Slug
+    sender_node: Slug
+    sender_tunnel: Slug
+    inbound: Slug
+
+
 class Node(StrictModel):
     id: Slug
     name: str = Field(min_length=1, max_length=80)
@@ -22,6 +29,7 @@ class Node(StrictModel):
     panel: Panel = Field(default_factory=Panel)
     caddy: Caddy = Field(default_factory=Caddy)
     tunnels: list[Tunnel] = Field(default_factory=list)
+    reverse_links: list[ReverseLink] = Field(default_factory=list)
     probe: Probe | None = None
     deployment: DeploymentTarget | None = None
 
@@ -40,6 +48,16 @@ class Node(StrictModel):
                 or self.panel.base_path.startswith(self.panel.subscription_path)
             ):
                 raise ValueError(message_text(MessageKey.PANEL_ACCESS_INVALID))
+        if self.reverse_links:
+            receivers = {t.name for t in self.tunnels if t.mode == "reverse_receiver"}
+            linked = [link.receiver for link in self.reverse_links]
+            if (
+                self.panel.installation != "managed"
+                or len(linked) != len(set(linked))
+                or not set(linked) <= receivers
+                or any(link.sender_node == self.id for link in self.reverse_links)
+            ):
+                raise ValueError(message_text(MessageKey.TUNNEL_CONFIG_INVALID))
         if self.panel.installation != "managed":
             return self
         names = [t.name for t in self.tunnels]
