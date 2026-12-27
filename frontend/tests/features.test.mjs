@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { compiled } from './helpers/compiled.mjs';
 
+const { NodePage } = compiled('features/nodes/NodePage.js');
 const { NodeFormModal } = compiled('features/nodes/NodeFormModal.js');
 const { SSHKeysPanel } = compiled('features/keys/SSHKeysPanel.js');
 const { HelpPanel } = compiled('features/help/HelpPanel.js');
@@ -177,4 +178,25 @@ test('subscription workspace is a routed management page with guarded cache cont
   assert.ok(html.includes('Сначала выполни обнаружение'));
   assert.ok(html.includes('Обновить обнаружение'));
   assert.ok(!html.includes('private-sub-token'));
+});
+
+
+test('a broken stored node config keeps the raw YAML recovery editor accessible on every tab', () => {
+  for (const yaml of ['ssh: [', 'ssh: {}\ntunnels: broken', 'ssh: {}\ntunnels: [null]', 'ssh: []']) {
+    for (const tab of ['overview', 'tunnels', 'config']) {
+      const html = renderToStaticMarkup(React.createElement(NodePage, {
+        route: { page: 'node', id: 'ultra', tab },
+        workspace: {
+          selected: { id: 'ultra', name: 'Ultra', yaml, revision: 'r', state: 'active' },
+          nodes: [], jobs: [], yaml, config: null, dirty: false, busy: false,
+          nodeLoading: false, setYaml: noop, run: noop, saveNode: noop,
+        },
+        reportJob: null, navigate: noop,
+      }));
+      assert.match(html, /Некорректная YAML-конфигурация/);
+      assert.match(html, /<textarea/);
+      assert.match(html, /Сохранить YAML/);
+      assert.doesNotMatch(html, /Перезапустить все/);
+    }
+  }
 });

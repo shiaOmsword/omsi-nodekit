@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { parse } from 'yaml';
+import { tryConfig } from '../../app/config';
 import {
   Activity,
   Gauge,
@@ -16,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Workspace } from '../../app/useWorkspace';
-import type { Action, Backup, JobDetail, InboundFinding, TunnelConfig } from '../../types';
+import type { Action, Backup, JobDetail, InboundFinding } from '../../types';
 import type { Route } from '../../framework/navigation/router';
 import { Button, EmptyState, Loading, PageHeading } from '../../framework/components';
 import { actionLabels, formatDate, isRunning, tunnelEndpoint } from '../../app/format';
@@ -148,8 +148,38 @@ export function NodePage({
   const state = w.nodes.find((n) => n.id === node.id)?.state || node.state;
   const archived = state === 'archived';
   const locked = w.busy || !!runningJob || archived || w.dirty;
-  const config = w.config;
-  const sshTunnels: TunnelConfig[] = parse(node.yaml)?.tunnels || [];
+  const storedConfig = tryConfig(node.yaml);
+  if (!storedConfig) {
+    return (
+      <>
+        <Button variant="text" onClick={() => navigate('/nodes')} icon={<ArrowLeft size={17} />}>
+          Все ноды
+        </Button>
+        <PageHeading title={node.name} description="Восстановление конфигурации" />
+        <section className="card">
+          <div className="card-content">
+            <h2>Некорректная YAML-конфигурация</h2>
+            <p>Исправь YAML и сохрани его. Операции на сервере недоступны до восстановления.</p>
+            <label htmlFor="node-yaml">YAML конфигурация ноды</label>
+            <textarea id="node-yaml" className="yaml-editor" spellCheck={false}
+              value={w.yaml} disabled={w.busy}
+              onChange={(e) => w.setYaml(e.target.value)} />
+            <div className="row-actions">
+              <Button disabled={!w.dirty || w.busy} onClick={() => w.setYaml(node.yaml)}>
+                Отменить изменения
+              </Button>
+              <Button variant="primary" loading={w.busy} disabled={!w.dirty}
+                onClick={() => w.run(() => w.saveNode(w.yaml, node.id))}>
+                Сохранить YAML
+              </Button>
+            </div>
+          </div>
+        </section>
+      </>
+    );
+  }
+  const config = w.config ?? storedConfig;
+  const sshTunnels = storedConfig.tunnels ?? [];
   const exitTunnels = sshTunnels.filter(t => t.mode !== 'reverse_sender');
   const serviceTunnels = sshTunnels.filter(t => t.mode !== 'reverse_receiver');
   const sourceMatches =
